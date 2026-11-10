@@ -1,6 +1,6 @@
 /* Skylight panel: chores, chore editor and progress (methods mixed into SkylightPanel). */
 
-import { CHORE_ICONS, WEEKDAYS, kidsOf, choreOwnersOf, ymd, parseYmd, addDays, startOfDay, sameDay, uid, esc } from "./helpers.js?v=1.69.0";
+import { CHORE_ICONS, WEEKDAYS, kidsOf, choreOwnersOf, ymd, parseYmd, addDays, startOfDay, sameDay, uid, esc } from "./helpers.js?v=1.69.1";
 
 // Choices offered in the chore editor.
 const EVERY_WEEKS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 13, 16, 20, 26, 52];
@@ -145,15 +145,18 @@ export class ChoresView {
     const key = `${this._dataRev || 0}|${JSON.stringify(req)}`;
     if (key === this._cvKey) return;
     this._cvKey = key;
+    // Only the newest request's answer counts (clearing _cvKey elsewhere just forces a fresh request; it must
+    // not throw away an answer already on its way, or a tick stays unticked until the next redraw).
+    const seq = (this._cvSeq = (this._cvSeq || 0) + 1);
     this._hass.callWS({ type: "skylight/chores/view", ...req }).then((r) => {
-      if (key !== this._cvKey) return;
+      if (seq !== this._cvSeq) return;
       const stats = {};
       req.ranges.forEach(([a, b], i) => { stats[`${a}|${b}`] = r.stats[i] || {}; });
       this._cv = { days: r.days || {}, stats };
       this._cvError = null;
       this.render();
     }).catch((e) => {
-      if (key !== this._cvKey) return;
+      if (seq !== this._cvSeq) return;
       this._cvKey = null; // try again on the next redraw
       this._cvError = /unknown command/i.test(e?.message || "") ? `Restart Home Assistant to finish updating ${this.appName}.` : e?.message || "Couldn't load chores";
     });

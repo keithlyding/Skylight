@@ -1841,6 +1841,14 @@ const SCENARIOS = {
     check(!(await row.getAttribute("class")).includes("later"), "due today (a weekday)");
     await row.locator(".box").click(); await wait(p, 500);
     eq(await p.evaluate(() => D.lists[0].items.find((i) => i.text === "Take out trash").completions), ["2026-10-21"], "checking records today");
+    // Real Home Assistant answers the data push before the update's own reply, and the chore engine later still:
+    // untick with the engine answering slowly, and the row must follow without anything else changing.
+    await p.evaluate(() => { const real = el._hass.callWS.bind(el._hass); el._hass.callWS = (m) => (m.type === "skylight/chores/view" ? new Promise((ok, no) => setTimeout(() => real(m).then(ok, no), 250)) : real(m)); });
+    await p.S(`.item[data-key="${id}"] .box`).click(); await wait(p, 700);
+    check(!(await p.S(`.item[data-key="${id}"]`).getAttribute("class")).includes("done"), "unticked: shown undone with the engine answering late");
+    await p.S(`.item[data-key="${id}"] .box`).click(); await wait(p, 700);
+    check((await p.S(`.item[data-key="${id}"]`).getAttribute("class")).includes("done"), "ticked again: shown done with the engine answering late");
+    eq(await p.evaluate(() => D.lists[0].items.find((i) => i.text === "Take out trash").completions), ["2026-10-21"], "and recorded once");
     eq(await p.evaluate(() => D.lists[0].items.find((i) => i.text === "Take out trash").done), false, "never 'done' for good");
     check((await p.S(`.item[data-key="${id}"]`).getAttribute("class")).includes("done"), "shown as done today");
     await p.S('.item[data-key="i0"] .box').click(); await wait(p, 300);
