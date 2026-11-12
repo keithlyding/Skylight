@@ -1,6 +1,6 @@
 /* Skylight panel: lists and linked HA to-do lists (methods mixed into SkylightPanel). */
 
-import { PALETTE, adultsOf, orderItems, groupLists, uid, esc, ymd, parseYmd, startOfDay } from "./helpers.js?v=1.69.2";
+import { PALETTE, adultsOf, orderItems, groupLists, uid, esc, ymd, parseYmd, startOfDay } from "./helpers.js?v=1.69.3";
 
 export class ListsView {
 
@@ -174,11 +174,12 @@ export class ListsView {
       const it = (this.data.lists.find((l) => l.id === listId)?.items || []).find((i) => i.id === itemId);
       if (!it) return;
       const done = it.repeat ? !!this._itemState(it)?.done : !!it.done;
-      if (it.repeat) { // show the tick at once; the engine's answer (asked for below) confirms it
-        const t = ymd(new Date()), d = this._cv?.days?.[it.id]?.[t];
-        if (d) { d[0] = !done; this.render(); }
-      }
-      await this._ws({ type: "skylight/list/item/update", list_id: listId, item_id: itemId, done: !done });
+      // Show the tick at once; Home Assistant's answer confirms it (or it goes back if the change didn't take).
+      const d = it.repeat ? this._cv?.days?.[it.id]?.[ymd(new Date())] : null;
+      if (d) d[0] = !done; else if (!it.repeat) it.done = !done;
+      this.render();
+      try { await this._ws({ type: "skylight/list/item/update", list_id: listId, item_id: itemId, done: !done }); }
+      catch (err) { if (d) d[0] = done; else if (!it.repeat) it.done = done; this.render(); throw err; }
       if (it.repeat) { this._cvKey = null; this._ensureChoreView(); }
     }
   }

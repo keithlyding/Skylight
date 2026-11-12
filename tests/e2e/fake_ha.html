@@ -11,7 +11,7 @@ const D = { members:[{id:"k",name:"Alex",color:"#4a7dff",avatar:"🔥",calendars
    {id:"5",member_id:"r",title:"Shadow Breakfast & Water",icon:"🦴",repeat:"daily",completions:[]},{id:"6",member_id:"r",title:"Shadow Dinner & Water",icon:"🦴",repeat:"daily",completions:[]},{id:"7",member_id:"r",title:"Feed the Cat",icon:"🐱",repeat:"daily",completions:[]},{id:"8",member_id:"r",title:"Make Bed",icon:"🛏️",repeat:"daily",completions:[]}],
   meals:{}, lists:[{id:"groceries",name:"Groceries",color:"#2ecc71",items:[]}], photos:[], meal_calendars:[], linked_todos:["todo.mealie_shopping"], info_calendars:[], immich:{url:"",has_key:false,albums:[],favorites:false}, places:{has_google_key:false},
   settings:{weather_sensors:["sensor.air_quality_index","sensor.solar_radiation"],weather_entity:"weather.home",week_start:0,clock_24h:false,screensaver_minutes:10,photo_seconds:15,family_color:"#ff9f43",default_view:"week"} };
-let subs=[]; const push=()=>subs.forEach(cb=>cb(JSON.parse(JSON.stringify(D))));
+let subs=[]; const push=window.push=()=>subs.forEach(cb=>cb(JSON.parse(JSON.stringify(D))));
 const created=[]; window.calls=[]; setTimeout(()=>{window.EVS=evs;});
 function mkEv(dayOff,h,len,summary){const s=new Date();s.setDate(s.getDate()+dayOff);s.setHours(Math.floor(h),(h%1)*60,0,0);const e=new Date(s.getTime()+len*3600e3);return {summary,start:{dateTime:s.toISOString()},end:{dateTime:e.toISOString()},uid:summary}}
 const shared=(o)=>{const e=mkEv(0,12,1.5,"Dinner at Grandma's");e.uid="inv1";return e};

@@ -1416,6 +1416,170 @@ const SCENARIOS = {
     eq(p.errors, [], "no page errors");
     await p.context().close();
   },
+  // ---- Tap battery: every way a child's finger has been seen to lose a chore tick ----
+  // Real touch gestures through Chrome's own gesture pipeline (slop, scroll take-over, long-press), not synthetic clicks.
+  async tap_battery_chores(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912, ctx: { hasTouch: true } });
+    await p.tab("chores");
+    const cdp = await p.context().newCDPSession(p);
+    const finger = async (x, y, { dx = 0, dy = 0, hold = 60, steps = 4, between = null } = {}) => {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= steps; i++) {
+        if (dx || dy) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / steps, y: y + (dy * i) / steps }] });
+        await p.waitForTimeout(hold / steps);
+      }
+      if (between) await between();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await p.waitForTimeout(350);
+    };
+    const center = async (title) => { const b = await p.S(`.chores .ctoggle:has-text("${title}")`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const calls = () => p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length);
+    const doneOf = (title) => p.evaluate((t) => D.chores.find((c) => c.title === t).completions.length, title);
+    const shown = (title) => p.S(`.chores .chore.done .ctoggle:has-text("${title}")`).count();
+    const cases = [
+      ["clean tap", {}],
+      ["tap drifting 10px (under Chrome's slop)", { dx: 6, dy: 8 }],
+      ["tap drifting 22px (Chrome turns it into a scroll and cancels the pointer)", { dx: 4, dy: 22 }],
+      ["press held 900ms (a long-press to Chrome: no click)", { hold: 900 }],
+      ["press held 900ms and drifting 15px", { hold: 900, dx: 0, dy: 15 }],
+      ["tap with a data push (redraw) mid-finger", { hold: 200, between: () => p.evaluate(() => { window.push(); el.render(); }) }],
+      ["tap with a storm of redraws mid-finger", { hold: 400, between: () => p.evaluate(() => { for (let i = 0; i < 20; i++) el.render(); window.push(); window.push(); }) }],
+    ];
+    let n = await calls();
+    for (const [name, opts] of cases) {
+      const title = "Dog Poops";
+      const before = await doneOf(title);
+      const [x, y] = await center(title);
+      await finger(x, y, opts);
+      eq(await calls(), n + 1, `${name}: exactly one toggle sent`);
+      n += 1;
+      eq(await doneOf(title) !== before, true, `${name}: the chore flipped`);
+      eq((await shown(title)) === (before === 0 ? 1 : 0), true, `${name}: and the screen shows it`);
+    }
+    // A real scroll (60px up/down) is not a tap.
+    { const [x, y] = await center("Mow & Edge the Lawn"); await finger(x, y, { dy: 60, hold: 200 }); eq(await calls(), n, "a 60px drag toggles nothing"); }
+    // Two quick taps on the same chore mean "done", not "done, undone".
+    { const [x, y] = await center("Mow & Edge the Lawn"); await finger(x, y, {}); await p.waitForTimeout(400); n = await calls();
+      const b2 = await doneOf("Mow & Edge the Lawn");
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await p.waitForTimeout(40);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(120);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await p.waitForTimeout(40);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
+      eq(await calls(), n + 1, "a double tap sends one toggle"); n += 1; eq(await doneOf("Mow & Edge the Lawn") !== b2, true, "and the chore flipped once"); }
+    // Two different chores tapped in quick succession both count.
+    { const a = await center("Dog Poops"), b = await center("Dump Trash & Recycling");
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: a[0], y: a[1] }] }); await p.waitForTimeout(40);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(90);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b[0], y: b[1] }] }); await p.waitForTimeout(40);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
+      eq(await calls(), n + 2, "two chores 90ms apart: two toggles"); n += 2; }
+    // A slow Home Assistant: the tick shows at once and stays once the answer comes.
+    { await p.evaluate(() => { window.SLOW = 1200; }); const title = "Dump Trash & Recycling"; const before = await shown(title);
+      const [x, y] = await center(title);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await p.waitForTimeout(40);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(120);
+      eq((await shown(title)) !== before, true, "slow server: the tick shows within 120ms");
+      await p.waitForTimeout(1600);
+      eq((await shown(title)) !== before, true, "slow server: and stays after the answer");
+      eq(await calls(), n + 1, "slow server: one toggle"); n += 1; await p.evaluate(() => { window.SLOW = 0; }); }
+    // Home Assistant says no: the tick comes back off and a message says why.
+    { await p.evaluate(() => { const real = el._hass.callWS.bind(el._hass); el._hass.callWS = (m) => (m.type === "skylight/chore/toggle" ? Promise.reject(new Error("nope")) : real(m)); });
+      const title = "Dog Poops"; const before = await shown(title); const [x, y] = await center(title);
+      await finger(x, y, {}); await p.waitForTimeout(300);
+      eq(await shown(title), before, "a refused toggle goes back to how it was");
+      eq(await p.S(".toast").count(), 1, "and says so");
+      await p.evaluate(() => { el._hass.callWS = el._hass.callWS.__real || el._hass.callWS; }); await p.reload(); }
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+  // The same gestures on a list item's box, a Today-screen chore and a reminder's OK, plus a swipe then a tap.
+  async tap_battery_others(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912, ctx: { hasTouch: true } });
+    const cdp = await p.context().newCDPSession(p);
+    const finger = async (x, y, { dx = 0, dy = 0, hold = 60 } = {}) => {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 4; i++) { if (dx || dy) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y: y + (dy * i) / 4 }] }); await p.waitForTimeout(hold / 4); }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await p.waitForTimeout(350);
+    };
+    const mid = async (loc) => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    // Lists: a drifting tap on the box ticks it once.
+    await p.evaluate(() => { D.lists[0].items.push({ id: "m1", text: "Milk", done: false }, { id: "m2", text: "Eggs", done: false }); window.push(); });
+    await p.tab("lists"); await wait(p, 300);
+    { const [x, y] = await mid(p.S('.items .item:has-text("Milk") .box')); await finger(x, y, { dx: 5, dy: 20 });
+      eq(await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/list/item/update").length), 1, "list box, 20px drift: one update");
+      eq(await p.evaluate(() => D.lists[0].items.find((i) => i.id === "m1").done), true, "Milk is done"); }
+    { const [x, y] = await mid(p.S('.items .item:has-text("Eggs") .box')); await finger(x, y, { hold: 800 });
+      eq(await p.evaluate(() => D.lists[0].items.find((i) => i.id === "m2").done), true, "Eggs ticked by a long press"); }
+    // Home Assistant refuses: the tick shows, then goes back, with a message.
+    { await p.evaluate(() => { D.lists[0].items.push({ id: "m3", text: "Bread", done: false }); window.push(); }); await wait(p, 300);
+      await p.evaluate(() => { const real = el._hass.callWS.bind(el._hass); el._hass.callWS = (m) => (m.type === "skylight/list/item/update" ? Promise.reject(new Error("nope")) : real(m)); });
+      const [x, y] = await mid(p.S('.items .item:has-text("Bread") .box')); await finger(x, y, {});
+      eq(await p.S('.items .item.done:has-text("Bread")').count(), 0, "a refused list tick goes back off");
+      eq(await p.S(".toast").count(), 1, "and says so");
+      await p.reload(); await p.waitForTimeout(1200); await p.evaluate(() => { el.ui.alertPop = null; el.render(); }); }
+    // Today screen: a chore tick with a mid-finger redraw.
+    await p.tab("home"); await wait(p, 300);
+    { const loc = p.S('.hchores .ctoggle[data-action="toggle-chore"]').first(); const title = await loc.locator(".ct").innerText(); const [x, y] = await mid(loc);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await p.waitForTimeout(100);
+      await p.evaluate(() => { window.push(); el.render(); }); await p.waitForTimeout(100);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
+      eq(await p.evaluate((t) => D.chores.find((c) => c.title.startsWith(t.split("\n")[0].trim())).completions.length, title), 1, `Today screen: "${title.split("\n")[0]}" ticked through a redraw`); }
+    // Reminder OK: a drifting tap and a long press both close it.
+    for (const opts of [{ dx: 8, dy: 18 }, { hold: 700 }]) {
+      await p.evaluate(() => window.remCb({ summary: "Out to eat", message: "Today at 6:00 PM", start: "2026-10-17T18:00:00-05:00", members: [] })); await p.waitForTimeout(300);
+      eq(await p.S(".alertpop .remcard").count(), 1, "reminder shown");
+      const [x, y] = await mid(p.S('.alertpop [data-action="reminder-dismiss"]')); await finger(x, y, opts);
+      eq(await p.S(".alertpop").count(), 0, `OK closes it (${JSON.stringify(opts)})`);
+    }
+    // Chores: a swipe changes the day and must not tick the chore it started on; a tap half a second later works.
+    await p.tab("chores"); await wait(p, 300);
+    { const day0 = await p.S(".chores-head, .cday, .daynav").first().count(); const loc = p.S('.chores .ctoggle:has-text("Put Away Dishes")'); const [x, y] = await mid(loc);
+      const n0 = await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 6; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 25 * i, y }] }); await p.waitForTimeout(25); }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(200);
+      eq(await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length), n0, "a 150px swipe ticks nothing");
+      eq(await p.evaluate(() => el.ui.choreDay.getDate() !== new Date().getDate()), true, "the swipe moved the day");
+      await p.evaluate(() => { el.ui.choreDay = new Date(); el.render(); }); await p.waitForTimeout(500);
+      const [x2, y2] = await mid(p.S('.chores .ctoggle:has-text("Put Away Dishes")')); await finger(x2, y2, {});
+      eq(await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length), n0 + 1, "a tap half a second after the swipe works");
+      void day0; }
+    // Mouse clicks (a laptop) still work the plain way, once.
+    { const n0 = await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length);
+      await p.S('.chores .ctoggle:has-text("Feed the Cat")').click(); await p.waitForTimeout(300);
+      eq(await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length), n0 + 1, "mouse click: one toggle"); }
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+  // Two children ticking at the same moment: Chrome gives no click at all for two fingers, so both run on the lift.
+  async tap_two_fingers(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912, ctx: { hasTouch: true } });
+    await p.tab("chores");
+    const cdp = await p.context().newCDPSession(p);
+    const mid = async (t) => { const b = await p.S(`.chores .ctoggle:has-text("${t}")`).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const calls = () => p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").map((c) => c.chore_id));
+    const a = await mid("Dog Poops"), b = await mid("Put Away Dishes");
+    // both fingers down together, up together
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...a, id: 1 }, { ...b, id: 2 }] }); await p.waitForTimeout(80);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
+    eq((await calls()).sort(), ["1", "4"], "two fingers together: both chores ticked");
+    // staggered: A down, B down, B up, A up
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...a, id: 1 }] }); await p.waitForTimeout(100);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...a, id: 1 }, { ...b, id: 2 }] }); await p.waitForTimeout(100);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ ...a, id: 1 }] }); await p.waitForTimeout(100);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
+    eq((await calls()).sort(), ["1", "1", "4", "4"], "staggered: both again (each unticked)");
+    eq(await p.evaluate(() => D.chores.filter((c) => c.completions.length).length), 0, "so both are back to not done");
+    // a palm resting on the screen while one finger taps
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 1200, y: 850, id: 9 }] }); await p.waitForTimeout(100);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 1200, y: 850, id: 9 }, { ...a, id: 1 }] }); await p.waitForTimeout(80);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x: 1200, y: 850, id: 9 }] }); await p.waitForTimeout(100);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
+    eq(await p.evaluate(() => D.chores.find((c) => c.id === "1").completions.length), 1, "a tap beside a resting palm still ticks");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
   // A redraw never lands under a finger: while a pointer is down the page waits, then redraws once it lifts.
   async tap_safe_redraw(browser, base) {
     const p = await open(browser, base, { width: 1300, height: 912 });

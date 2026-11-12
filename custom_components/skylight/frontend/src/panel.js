@@ -1,22 +1,26 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.69.2";
-import { STYLES } from "./styles.js?v=1.69.2";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.69.2";
-import { CalendarView } from "./calendar.js?v=1.69.2";
-import { WeatherView } from "./weather.js?v=1.69.2";
-import { HomeView } from "./home.js?v=1.69.2";
-import { ChoresView } from "./chores.js?v=1.69.2";
-import { MealsView } from "./meals.js?v=1.69.2";
-import { ListsView } from "./lists.js?v=1.69.2";
-import { PhotosView } from "./photos.js?v=1.69.2";
-import { SettingsView } from "./settings.js?v=1.69.2";
-import { PickersView } from "./pickers.js?v=1.69.2";
-import { keepAwake } from "./wake.js?v=1.69.2";
-import { MlbView } from "./mlb.js?v=1.69.2";
-import { TravelView } from "./travel.js?v=1.69.2";
-import { NotesView } from "./notes.js?v=1.69.2";
-import { VerseView } from "./verses.js?v=1.69.2";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.69.3";
+import { STYLES } from "./styles.js?v=1.69.3";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.69.3";
+import { CalendarView } from "./calendar.js?v=1.69.3";
+import { WeatherView } from "./weather.js?v=1.69.3";
+import { HomeView } from "./home.js?v=1.69.3";
+import { ChoresView } from "./chores.js?v=1.69.3";
+import { MealsView } from "./meals.js?v=1.69.3";
+import { ListsView } from "./lists.js?v=1.69.3";
+import { PhotosView } from "./photos.js?v=1.69.3";
+import { SettingsView } from "./settings.js?v=1.69.3";
+import { PickersView } from "./pickers.js?v=1.69.3";
+import { keepAwake } from "./wake.js?v=1.69.3";
+import { MlbView } from "./mlb.js?v=1.69.3";
+import { TravelView } from "./travel.js?v=1.69.3";
+import { NotesView } from "./notes.js?v=1.69.3";
+import { VerseView } from "./verses.js?v=1.69.3";
+
+// Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
+const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss"]);
+const TAP_SLOP = 28; // px: more than this and the finger was scrolling
 
 export class SkylightPanel extends HTMLElement {
   constructor() {
@@ -375,6 +379,12 @@ export class SkylightPanel extends HTMLElement {
       this._fingerDown = 0;
       if (this._renderWhenUp) { this._renderWhenUp = false; setTimeout(() => this.render(), 0); } // after this tap's click has run
     }, { capture: true });
+    // Tick buttons (chores, list items, a reminder's OK) run on the finger lifting, not on the browser's click:
+    // a touch that drifts a little becomes a scroll in the browser's eyes (it cancels the pointer, no click), and
+    // one held a bit long becomes a long-press (no click either). Both are still a tap to a child.
+    this.shadowRoot.addEventListener("pointerdown", (e) => this._tapStart(e), { passive: true, capture: true });
+    this.shadowRoot.addEventListener("pointermove", (e) => { const t = this._taps?.get(e.pointerId); if (t) { t.x1 = e.clientX; t.y1 = e.clientY; } }, { passive: true, capture: true });
+    for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, (e) => this._tapEnd(e), { capture: true });
     // iPhone: an up/down drag that starts on the header or the tab bar would rubber-band the whole page.
     // The guard is attached to just those two (see _guardBars) so scrolling anywhere else never waits on it.
     this._barTouchStart = (e) => { const t = e.touches[0]; this._touch0 = t ? [t.clientX, t.clientY] : null; };
@@ -476,10 +486,44 @@ export class SkylightPanel extends HTMLElement {
     if (c) { c.classList.remove("swipe-l", "swipe-r"); void c.offsetWidth; c.classList.add(forward ? "swipe-l" : "swipe-r"); }
   }
 
+  // One entry per finger, so two children ticking at the same moment (or a resting palm) don't cancel each other.
+  _tapStart(e) {
+    if (e.pointerType === "mouse") return; // a mouse click is reliable as it is
+    const taps = (this._taps ||= new Map());
+    taps.delete(e.pointerId);
+    if (taps.size > 4) taps.clear(); // fingers whose lift was never seen
+    const el = e.target.closest?.("[data-action]");
+    if (!el || !TAP_ACTIONS.has(el.dataset.action) || el.disabled) return;
+    taps.set(e.pointerId, { el, x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, t: Date.now() });
+  }
+  _tapEnd(e) {
+    const t = this._taps?.get(e.pointerId);
+    if (!t) return;
+    this._taps.delete(e.pointerId);
+    const x = e.type === "pointerup" ? e.clientX : t.x1, y = e.type === "pointerup" ? e.clientY : t.y1; // (a cancel has no useful position)
+    const moved = Math.hypot(x - t.x0, y - t.y0), held = Date.now() - t.t;
+    if (moved > TAP_SLOP || held > 2500) return; // a real scroll or a rest, not a tap
+    if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) return; // a swipe or a drag just ended
+    const id = t.el.dataset.chore || t.el.dataset.item || "";
+    if (!t.el.isConnected) { // redrawn under the finger after all: the same button, in its new copy
+      const idAttr = t.el.dataset.chore ? "chore" : "item";
+      t.el = id && this.shadowRoot.querySelector(`[data-action="${t.el.dataset.action}"][data-${idAttr}="${CSS.escape(id)}"]`);
+      if (!t.el) return;
+    }
+    const key = `${t.el.dataset.action}|${id}`;
+    this._tapClickUntil = Date.now() + 300; // the browser's own click for this tap (if it comes) must not run it again
+    if (this._lastTap && this._lastTap.key === key && Date.now() - this._lastTap.at < 300) { diag("tap-dup", key); return; } // a double tap means "done", not "done, undone"
+    this._lastTap = { key, at: Date.now() };
+    diag("tap-run", `${t.el.dataset.action} ${Math.round(moved)}px ${held}ms ${e.type}`);
+    this._run(t.el.dataset.action, t.el);
+  }
   _onClick(e) {
     if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) { diag("click-suppressed", e.target.closest?.("[data-action]")?.dataset.action || e.target.tagName?.toLowerCase()); e.stopPropagation(); e.preventDefault(); return; }
     const el = e.target.closest("[data-action]");
     if (!el) return;
+    // A tick button already ran on the finger lifting (_tapEnd): this is that tap's own click. (Only tick buttons:
+    // anything else tapped in the meantime still gets its click.)
+    if (this._tapClickUntil && Date.now() < this._tapClickUntil && TAP_ACTIONS.has(el.dataset.action)) { e.stopPropagation(); e.preventDefault(); return; }
     if (el.classList.contains("backdrop") && e.target !== el) return;
     e.stopPropagation();
     this._run(el.dataset.action, el);
@@ -917,8 +961,12 @@ export class SkylightPanel extends HTMLElement {
         const wasDone = chore && this._choreState(chore, day)?.done;
         el.classList.add("pop");
         const rect = el.getBoundingClientRect(); // capture before the re-render replaces el
-        await this._ws({ type: "skylight/chore/toggle", chore_id: d.chore, date: ymd(day) });
+        const st = this._cv?.days?.[d.chore]?.[ymd(day)];
+        if (st) { st[0] = !wasDone; this.render(); } // the tick shows at once; Home Assistant's answer confirms it
         if (!wasDone) this._celebrate(rect);
+        try { await this._ws({ type: "skylight/chore/toggle", chore_id: d.chore, date: ymd(day) }); }
+        catch (err) { if (st) { st[0] = !!wasDone; this.render(); } throw err; } // didn't take: back to how it was
+        this._cvKey = null; this._ensureChoreView(); // (the data push does this too; this covers a push that is slow or lost)
         break;
       }
       case "chore-day": this.ui.choreDay = addDays(this.ui.choreDay, Number(d.dir)); if (d.dir === "0") this.ui.choreDay = startOfDay(new Date()); this.render(); break;
