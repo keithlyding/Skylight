@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.69.1";
-import { STYLES } from "./styles.js?v=1.69.1";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.69.1";
-import { CalendarView } from "./calendar.js?v=1.69.1";
-import { WeatherView } from "./weather.js?v=1.69.1";
-import { HomeView } from "./home.js?v=1.69.1";
-import { ChoresView } from "./chores.js?v=1.69.1";
-import { MealsView } from "./meals.js?v=1.69.1";
-import { ListsView } from "./lists.js?v=1.69.1";
-import { PhotosView } from "./photos.js?v=1.69.1";
-import { SettingsView } from "./settings.js?v=1.69.1";
-import { PickersView } from "./pickers.js?v=1.69.1";
-import { keepAwake } from "./wake.js?v=1.69.1";
-import { MlbView } from "./mlb.js?v=1.69.1";
-import { TravelView } from "./travel.js?v=1.69.1";
-import { NotesView } from "./notes.js?v=1.69.1";
-import { VerseView } from "./verses.js?v=1.69.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.69.2";
+import { STYLES } from "./styles.js?v=1.69.2";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.69.2";
+import { CalendarView } from "./calendar.js?v=1.69.2";
+import { WeatherView } from "./weather.js?v=1.69.2";
+import { HomeView } from "./home.js?v=1.69.2";
+import { ChoresView } from "./chores.js?v=1.69.2";
+import { MealsView } from "./meals.js?v=1.69.2";
+import { ListsView } from "./lists.js?v=1.69.2";
+import { PhotosView } from "./photos.js?v=1.69.2";
+import { SettingsView } from "./settings.js?v=1.69.2";
+import { PickersView } from "./pickers.js?v=1.69.2";
+import { keepAwake } from "./wake.js?v=1.69.2";
+import { MlbView } from "./mlb.js?v=1.69.2";
+import { TravelView } from "./travel.js?v=1.69.2";
+import { NotesView } from "./notes.js?v=1.69.2";
+import { VerseView } from "./verses.js?v=1.69.2";
 
 export class SkylightPanel extends HTMLElement {
   constructor() {
@@ -368,6 +368,13 @@ export class SkylightPanel extends HTMLElement {
     this.shadowRoot.addEventListener("pointerdown", (e) => this._swipeStart(e), { passive: true });
     this.shadowRoot.addEventListener("pointerdown", (e) => diag("tap", e.target.closest?.("[data-action]")?.dataset.action || e.target.tagName?.toLowerCase()), { passive: true, capture: true });
     this.shadowRoot.addEventListener("pointerdown", (e) => this._focusProbe(e), { passive: true, capture: true });
+    // A redraw replaces the page's elements. One that lands between a finger going down and coming up kills
+    // the tap (no click fires on a replaced element), so redraws wait for the finger to lift (1.5 s at most).
+    this.shadowRoot.addEventListener("pointerdown", (e) => { if (e.isPrimary) this._fingerDown = Date.now(); }, { passive: true, capture: true });
+    for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => {
+      this._fingerDown = 0;
+      if (this._renderWhenUp) { this._renderWhenUp = false; setTimeout(() => this.render(), 0); } // after this tap's click has run
+    }, { capture: true });
     // iPhone: an up/down drag that starts on the header or the tab bar would rubber-band the whole page.
     // The guard is attached to just those two (see _guardBars) so scrolling anywhere else never waits on it.
     this._barTouchStart = (e) => { const t = e.touches[0]; this._touch0 = t ? [t.clientX, t.clientY] : null; };
@@ -470,7 +477,7 @@ export class SkylightPanel extends HTMLElement {
   }
 
   _onClick(e) {
-    if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) { e.stopPropagation(); e.preventDefault(); return; }
+    if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) { diag("click-suppressed", e.target.closest?.("[data-action]")?.dataset.action || e.target.tagName?.toLowerCase()); e.stopPropagation(); e.preventDefault(); return; }
     const el = e.target.closest("[data-action]");
     if (!el) return;
     if (el.classList.contains("backdrop") && e.target !== el) return;
@@ -771,7 +778,11 @@ export class SkylightPanel extends HTMLElement {
       case "screen-dim":
         try { localStorage.setItem("skylight.nightDim", el.value); } catch (e) { /* private mode */ }
         this._applyLook(); this.render(); break;
-      case "reminder-dismiss": this.ui.reminderPop = (this.ui.reminderPop || []).slice(1); this.render(); break;
+      case "reminder-dismiss": { // OK clears this reminder and any copy of it (same event on another calendar)
+        const [first, ...rest] = this.ui.reminderPop || [];
+        this.ui.reminderPop = first ? rest.filter((p) => !(p.summary === first.summary && (p.start || "") === (first.start || ""))) : [];
+        this.render(); break;
+      }
       case "reminder-screen": {
         const cfg = this._screenReminders();
         if (d.member) { const s = new Set(cfg.members || []); if (el.checked) s.add(d.member); else s.delete(d.member); cfg.members = [...s]; }
@@ -1454,6 +1465,7 @@ export class SkylightPanel extends HTMLElement {
   // Never fail silently: if drawing the screen throws, show what happened with Try again / Reload
   // (otherwise the app looks frozen while the rest of Home Assistant keeps working).
   render() {
+    if (this._fingerDown && Date.now() - this._fingerDown < 1500) { this._renderWhenUp = true; return; } // see the pointerdown listener
     const t0 = performance.now();
     try {
       this._render(); this._renderError = null;

@@ -98,17 +98,36 @@ async def test_reminder_flow(hass, tmp_path, hass_ws_client):
     await hass.async_block_till_done()
     assert len(sent) == 1  # sent once
 
+    # The same event on a second calendar (his and hers): one reminder, not two
+    start2 = now + timedelta(minutes=25)
+    other = _Cal()
+    hass.data["calendar"].cals["calendar.other"] = other
+    for i, ent in enumerate(("calendar.family", "calendar.other")):
+        await ws.send_json({"id": 20 + i, "type": "skylight/reminder/set", "key": "", "meta": {
+            "entity": ent, "summary": "Out to eat", "start": start2.isoformat(), "remind": "30", "members": ["alex"]}})
+        assert (await ws.receive_json())["success"]
+    rem._refreshed = None
+    cal.events.append(_Ev("g-out-1", "Out to eat", start2, None, start2 + timedelta(hours=2)))
+    other.events.append(_Ev("g-out-2", "Out to eat", start2, None, start2 + timedelta(hours=2)))
+    before = len(fired)
+    await rem._tick(now + timedelta(minutes=2))
+    await hass.async_block_till_done()
+    outs = [f for f in fired[before:] if f["summary"] == "Out to eat"]
+    assert len(outs) == 1, outs
+    assert [d["title"] for _, d in sent].count("⏰ Out to eat") == 1
+    assert len(store.data["event_meta"]) == 3  # both copies keep their own reminder entry
+
     # Moved in Google to tomorrow: matched by uid, reminded again at the new time.
     cal.events[0].start = start + timedelta(days=1)
     rem.invalidate()
     await rem._tick(now + timedelta(days=1))
     await hass.async_block_till_done()
-    assert len(sent) == 2
+    assert [d["title"] for _, d in sent].count("⏰ Dentist") == 2
 
     # Removing the reminder
-    await ws.send_json({"id": 2, "type": "skylight/reminder/set", "key": "g-123", "meta": None})
+    await ws.send_json({"id": 30, "type": "skylight/reminder/set", "key": "g-123", "meta": None})
     assert (await ws.receive_json())["success"]
-    assert store.data["event_meta"] == {}
+    assert "g-123" not in store.data["event_meta"] and len(store.data["event_meta"]) == 2
     assert "reminders_sent" not in store.public()
 
 

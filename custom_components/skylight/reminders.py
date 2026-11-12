@@ -166,6 +166,11 @@ class Reminders:
                 continue
             sent[mark] = now.isoformat()
             new = True
+            # The same event on two calendars (his and hers) is two entries here: remind about it once.
+            same = f"same|{meta.get('summary') or ''}|{start.isoformat()}|{meta['remind']}"
+            if same in sent:
+                continue
+            sent[same] = now.isoformat()
             await self.notify(meta, start, all_day, location, now, end)
         if new:
             cutoff = (now - timedelta(days=3)).isoformat()

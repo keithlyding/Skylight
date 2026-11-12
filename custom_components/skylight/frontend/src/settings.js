@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels } from "./helpers.js?v=1.69.1";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.69.1";
-import { MLB_TEAMS } from "./mlb.js?v=1.69.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels } from "./helpers.js?v=1.69.2";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.69.2";
+import { MLB_TEAMS } from "./mlb.js?v=1.69.2";
 
 export class SettingsView {
 
@@ -510,6 +510,8 @@ ${this.renderDiagCard()}
     const cfg = this._screenReminders();
     if (cfg.mode === "off") return;
     if (cfg.mode === "members" && !(r.members || []).some((m) => (cfg.members || []).includes(m))) return;
+    const same = (a, b) => a.summary === b.summary && (a.start || "") === (b.start || "");
+    if ((this.ui.reminderPop || []).some((p) => same(p, r))) return; // the same event again (another calendar, a reconnect)
     this.ui.reminderPop = [...(this.ui.reminderPop || []), r];
     diag("reminder", r.summary);
     if (this.ui.saver) this.stopSaver(); // and _checkIdle won't start it again while the pop-up waits for OK

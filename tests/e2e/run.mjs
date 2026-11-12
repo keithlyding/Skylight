@@ -1403,6 +1403,35 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  // A reminder delivered twice (two calendars, a reconnect) is one pop-up, and OK clears it for good.
+  async reminder_once(browser, base) {
+    const p = await open(browser, base, { at: "2026-10-17T12:00:00" });
+    await p.evaluate(() => { el.ui.alertPop = null; clearInterval(el._alertTimer); el.render(); });
+    const r = { summary: "Out to eat with Briggs", message: "Today at 6:00 PM", start: "2026-10-17T18:00:00-05:00", members: [] };
+    await p.evaluate((r) => { window.remCb(r); window.remCb({ ...r }); }, r); await wait(p, 300);
+    eq(await p.evaluate(() => el.ui.reminderPop.length), 1, "the same event twice is one pop-up");
+    eq(await p.S(".alertpop .remcard").count(), 1, "shown once");
+    await p.S('.alertpop [data-action="reminder-dismiss"]').click(); await wait(p, 300);
+    eq(await p.evaluate(() => [el.ui.reminderPop.length, el.shadowRoot.querySelectorAll(".alertpop").length]), [0, 0], "OK clears it");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+  // A redraw never lands under a finger: while a pointer is down the page waits, then redraws once it lifts.
+  async tap_safe_redraw(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912 });
+    await p.tab("chores");
+    const box = p.S(".chores .ctoggle").first();
+    const b = await box.boundingBox();
+    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down();
+    const kept = await p.evaluate(() => { const el0 = el.shadowRoot.querySelector(".chores .ctoggle"); el.render(); el.render(); return el0 === el.shadowRoot.querySelector(".chores .ctoggle"); });
+    eq(kept, true, "no redraw while the finger is down: the tapped button is still the same element");
+    await p.mouse.up(); await p.waitForTimeout(400);
+    eq(await p.evaluate(() => !!el._renderWhenUp), false, "the held-back redraw ran once the finger lifted");
+    check(await p.evaluate(() => (window.calls || []).some((c) => c.type === "skylight/chore/toggle")), "and the tap itself still toggled the chore");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   async forecast_once(browser, base) {
     // A weather source without twice_daily is asked once, not on every refresh (it logs an error in HA each time).
     const p = await open(browser, base);
