@@ -358,6 +358,7 @@ Each screen keeps a small flight recorder on the device: what the app did (start
 - **Repeating-event choices depend on the calendar.** Local Calendar supports all three; Google Calendar may reject edits, and subscribed feeds are read-only.
 - **Concurrent setup edits: the last save wins.** Lists are safe: adding, checking, renaming, deleting and reordering items, and chore check-offs, are each done as one small change on the server, so two screens never overwrite each other. Setup changes (family members, chores, settings) still save the whole section, so two people editing *setup* at the same moment could overwrite each other.
 - **Reordering Home Assistant to-do lists** only works when their integration supports it (for example, the built-in Local To-do and Shopping List do; many others don't); the ≡ handles are hidden otherwise.
+- Dragging an item lands it exactly where it is let go, also on lists with repeating items (those sit in their own places on screen, above or below the plain items, and are not shifted by a drag).
 
 ## Development
 

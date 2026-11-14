@@ -778,6 +778,23 @@ const SCENARIOS = {
     await drag("i0", 1.2);
     eq(await names(), "Apples,Eggs,Milk,Bread", "drag Milk down one");
     eq(await p.evaluate(() => el._drag), null, "drag finished");
+    // Repeating items sit in their own places on screen (due today at the top), whatever their place in the stored
+    // list, yet drags of the plain items must land exactly where they are let go.
+    await p.evaluate(() => { D.lists[0].items.splice(1, 0, { id: "r1", text: "Take out trash", done: false, repeat: "daily", completions: [] }); D.lists[0].items.push({ id: "r2", text: "Water plants", done: false, repeat: "weekly", completions: [] }); push(); }); await p.waitForTimeout(500);
+    const REP = "Take out trash🔁 Every day,Water plants🔁 Once a week";
+    eq(await names(), `${REP},Apples,Eggs,Milk,Bread`, "repeating rows above the plain ones");
+    eq(await p.S(".dragh[data-drag]").count(), 4, "handles only on the plain items");
+    await drag("i2", -3);
+    eq(await names(), `${REP},Bread,Apples,Eggs,Milk`, "Bread dropped at the top of the plain items lands there");
+    await drag("i2", 3.4); // (a bit past three rows' worth: the gaps between rows count too)
+    eq(await names(), `${REP},Apples,Eggs,Milk,Bread`, "and dropped at the bottom lands there");
+    await drag("i0", -2.4);
+    eq(await names(), `${REP},Milk,Apples,Eggs,Bread`, "Milk let go two rows up sits two rows up");
+    await drag("i2", -1.2);
+    eq(await names(), `${REP},Milk,Apples,Bread,Eggs`, "Bread let go one row up sits one row up");
+    eq(await p.evaluate(() => D.lists[0].items.map((i) => i.id).join(",")), "i0,i3,i2,r1,i1,r2", "stored order keeps the repeating items in place");
+    await p.evaluate(() => { const by = Object.fromEntries(D.lists[0].items.map((i) => [i.id, i])); D.lists[0].items = ["i3", "i1", "i0", "i2"].map((id) => by[id]); push(); }); await p.waitForTimeout(400); // back to Apples,Eggs,Milk,Bread for the checks below
+    await p.evaluate(() => { D.lists[0].items = D.lists[0].items.filter((i) => !i.repeat); push(); }); await p.waitForTimeout(400);
     await p.S('.item span[data-item="i1"]').click(); await p.waitForTimeout(50);
     check(await p.evaluate(() => [...el.shadowRoot.querySelectorAll(".items .item")].some((r) => r.getAnimations().length)), "items slide when a check-off moves them");
     await p.waitForTimeout(400);

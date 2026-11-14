@@ -1,6 +1,6 @@
 /* Skylight panel: lists and linked HA to-do lists (methods mixed into SkylightPanel). */
 
-import { PALETTE, adultsOf, orderItems, groupLists, uid, esc, ymd, parseYmd, startOfDay } from "./helpers.js?v=1.69.3";
+import { PALETTE, adultsOf, orderItems, groupLists, uid, esc, ymd, parseYmd, startOfDay } from "./helpers.js?v=1.69.4";
 
 export class ListsView {
 
@@ -10,21 +10,30 @@ export class ListsView {
     if (this._isTodo()) return (this.todoItems[this._todoEntity()] || []).filter((t) => t.status !== "completed").map((t) => t.uid);
     return (this.data.lists.find((l) => l.id === this.ui.list)?.items || []).filter((i) => !i.done).map((i) => i.id);
   }
-  // Put an open item at position `target` among the open items.
+  // The rows that can be dragged, in the order shown: open items that don't repeat (repeating items sit in
+  // their own places on screen, above or below these, whatever their position in the stored list).
+  _dragIds() {
+    if (this._isTodo()) return this._openIds();
+    return (this.data.lists.find((l) => l.id === this.ui.list)?.items || []).filter((i) => !i.done && !i.repeat).map((i) => i.id);
+  }
+  // Put a dragged item at position `target` among the draggable rows (where the finger let go of it).
   async _moveItem(itemId, target) {
-    const open = this._openIds();
-    const k = open.indexOf(itemId);
-    target = Math.max(0, Math.min(open.length - 1, target));
+    const rows = this._dragIds();
+    const k = rows.indexOf(itemId);
+    target = Math.max(0, Math.min(rows.length - 1, target));
     if (k < 0 || target === k) { this.render(); return; }
+    // "Put it after <previous>" (none = top): the row above where it was dropped.
+    const rest = rows.filter((id) => id !== itemId);
+    const previous = target === 0 ? null : rest[target - 1];
     if (this._isTodo()) {
-      // Home Assistant to-do: "put it after <previous>" (none = top).
-      const rest = open.filter((id) => id !== itemId);
-      const previous = target === 0 ? null : rest[target - 1];
       try { await this._hass.callWS({ type: "todo/item/move", entity_id: this._todoEntity(), uid: itemId, ...(previous ? { previous_uid: previous } : {}) }); }
       catch (e) { this._toast(e?.message || String(e)); this.render(); }
       return;
     }
-    try { await this._ws({ type: "skylight/list/move", list_id: this.ui.list, item_id: itemId, to_index: target }); }
+    // Home Assistant counts positions among all open items, repeating ones included: translate.
+    const open = this._openIds().filter((id) => id !== itemId);
+    const to = previous ? open.indexOf(previous) + 1 : 0;
+    try { await this._ws({ type: "skylight/list/move", list_id: this.ui.list, item_id: itemId, to_index: to }); }
     catch (e) { this.render(); }
   }
   _dragStart(e) {
@@ -32,7 +41,7 @@ export class ListsView {
     if (!h || this._drag || (e.pointerType === "mouse" && e.button !== 0)) return;
     e.preventDefault();
     const row = h.closest(".item");
-    const rows = [...row.parentElement.querySelectorAll(".item:not(.done)")];
+    const rows = [...row.parentElement.querySelectorAll(".item:not(.done):not(.repeating)")]; // the draggable rows (see _dragIds)
     const scroller = this.$app.querySelector(".content");
     this._drag = { id: h.dataset.drag, row, rows, from: rows.indexOf(row), to: rows.indexOf(row), y0: e.clientY, s0: scroller?.scrollTop || 0,
       scroller, tops: rows.map((r) => r.getBoundingClientRect().top), h: row.getBoundingClientRect().height, pid: e.pointerId };
