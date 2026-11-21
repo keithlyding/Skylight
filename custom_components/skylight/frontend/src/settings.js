@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels } from "./helpers.js?v=1.69.4";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.69.4";
-import { MLB_TEAMS } from "./mlb.js?v=1.69.4";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS } from "./helpers.js?v=1.70.0";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.70.0";
+import { MLB_TEAMS } from "./mlb.js?v=1.70.0";
 
 export class SettingsView {
 
@@ -439,6 +439,10 @@ ${this.renderLookCard()}
           .map((e) => `<label class="check"><input type="checkbox" data-change="wx-sensor" data-entity="${e}" ${(s.weather_sensors || []).includes(e) ? "checked" : ""}> ${esc(this.entityName(e))}</label>`).join("")
           || `<p class="hint">No air quality / pollen / UV sensors found in Home Assistant.</p>`}</div>
         <label class="inline">Week starts on <select data-change="setting" data-key="week_start" data-num="1"><option value="0" ${Number(s.week_start) === 0 ? "selected" : ""}>Sunday</option><option value="1" ${Number(s.week_start) === 1 ? "selected" : ""}>Monday</option></select></label>
+        <label class="inline">Kids' chore scores count <select data-change="setting" data-key="score_period">${SCORE_PERIODS.map(([v, l]) => `<option value="${v}" ${(s.score_period || "week") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="inline">Score turns yellow below (%) <input type="number" min="0" max="100" value="${s.score_yellow ?? 90}" data-change="setting" data-key="score_yellow"></label>
+        <label class="inline">Score turns red below (%) <input type="number" min="0" max="100" value="${s.score_red ?? 80}" data-change="setting" data-key="score_red"></label>
+        <p class="hint">The score is the share of chores done over the period, shown on each kid's column on the Chores tab and on Progress. Green from the yellow mark up. Chores that take turns count for whoever had them that day.</p>
         <label class="inline">Default calendar view <select data-change="setting" data-key="default_view">${CAL_VIEWS.map(([v, label]) => `<option value="${v}" ${v === (LEGACY_VIEWS[s.default_view] || s.default_view || "7day") ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <label class="inline">24-hour clock <input type="checkbox" ${s.clock_24h ? "checked" : ""} data-change="setting" data-key="clock_24h"></label>
         <label class="inline">Photo screensaver after (minutes, 0 = off) <input type="number" min="0" max="240" value="${s.screensaver_minutes}" data-change="setting" data-key="screensaver_minutes"></label>

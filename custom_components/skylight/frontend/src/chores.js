@@ -1,6 +1,6 @@
 /* Skylight panel: chores, chore editor and progress (methods mixed into SkylightPanel). */
 
-import { CHORE_ICONS, WEEKDAYS, kidsOf, choreOwnersOf, ymd, parseYmd, addDays, startOfDay, sameDay, uid, esc } from "./helpers.js?v=1.69.4";
+import { CHORE_ICONS, WEEKDAYS, ROTATIONS, PERIOD_WORDS, kidsOf, choreOwnersOf, ymd, parseYmd, addDays, startOfDay, sameDay, uid, esc, periodStart, periodShift, periodEnd, choreHolder, scoreClass } from "./helpers.js?v=1.70.0";
 
 // Choices offered in the chore editor.
 const EVERY_WEEKS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 13, 16, 20, 26, 52];
@@ -23,10 +23,14 @@ export class ChoresView {
 
   openChoreDialog(c, memberId, kind) {
     const dlg = {
-      type: "chore", chore: c, kind: c ? kindOf(c) : (kind || this.choreKind), repeat: c?.repeat || "daily", icon: c?.icon || "✅", iconOpen: false,
+      type: "chore", chore: c, kind: c ? kindOf(c) : (kind || this.choreKind), repeat: c?.repeat || "daily", icon: c?.icon || "✅", iconOpen: false, rotate: !!c?.rotate,
       html: () => {
         const spec = CHORE_KINDS.find(([k]) => k === dlg.kind) || CHORE_KINDS[0];
         const owners = this.kindOwners(dlg.kind);
+        const kids = kidsOf(this.members);
+        const holder = c ? this._choreHolder(c) : null;
+        // Give to: one tap hands an existing chore to another kid from today (a rotating one: their turn now)
+        const targets = c ? (c.rotate ? kids.filter((m) => c.rotate.members.includes(m.id)) : owners).filter((m) => m.id !== holder) : [];
         return `
         <h2>${c ? "Edit" : "New"} ${KIND_WORD[dlg.kind]}</h2>
         ${!this.members.length ? `<p class="hint">Add family members in Setup first.</p>` : ""}
@@ -35,7 +39,18 @@ export class ChoresView {
           <label style="flex:0 0 auto">Icon${this.iconPicker(dlg, CHORE_ICONS)}</label>
           <label>${dlg.kind === "homework" ? "Assignment" : dlg.kind === "task" ? "Task" : "Chore"}<input id="c-title" value="${esc(c?.title)}" data-autofocus placeholder="${spec[3]}"></label>
         </div>
-        <label>Who<select id="c-member">${owners.map((m) => `<option value="${m.id}" ${m.id === (c?.member_id || memberId) ? "selected" : ""}>${m.avatar} ${esc(m.name)}</option>`).join("")}</select></label>
+        ${targets.length ? `<div class="giverow"><span>Give to</span>${targets.map((m) => `<button type="button" class="give" data-action="chore-give" data-member="${m.id}" data-name="${esc(m.name)}" style="--c:${m.color}">${m.avatar} ${esc(m.name)}</button>`).join("")}
+          <small class="hint">${c.rotate ? `Their turn from ${PERIOD_WORDS[c.rotate.every][0]}; the rotation carries on from there.` : "From today."}</small></div>` : ""}
+        <label>Who<select id="c-member">${owners.map((m) => `<option value="${m.id}" ${m.id === (holder || memberId) ? "selected" : ""}>${m.avatar} ${esc(m.name)}</option>`).join("")}</select></label>
+        ${kids.length >= 2 ? `<label class="check"><input type="checkbox" id="c-rotate" data-change="chore-rotate" ${dlg.rotate ? "checked" : ""}> 🔄 Takes turns between kids</label>
+        <div class="rotopts" ${dlg.rotate ? "" : "hidden"}>
+          <div class="daypick">${kids.map((m) => `<label class="daychip"><input type="checkbox" class="c-rot" value="${m.id}" ${(c?.rotate?.members || kids.map((k) => k.id)).includes(m.id) ? "checked" : ""}><span>${m.avatar} ${esc(m.name)}</span></label>`).join("")}</div>
+          <div class="row">
+            <label>Every<select id="c-rot-every">${ROTATIONS.map(([v, l]) => `<option value="${v}" ${(c?.rotate?.every || "week") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label>Starting<input type="date" id="c-rot-start" value="${c?.rotate?.start || ymd(new Date())}"></label>
+          </div>
+          <p class="hint">Whoever is picked under Who has it first, then it passes to the next kid in the order above. Scores count for whoever had it that day.</p>
+        </div>` : ""}
         ${this.renderRepeatFields(dlg, c)}
         <div class="actions">
           ${c ? `<button class="danger" data-action="delete-chore">Delete</button>` : ""}
@@ -93,9 +108,20 @@ export class ChoresView {
     if (rec.repeat === "monthly" && !rec.month_days.length) return { error: "Pick at least one date" };
     return rec;
   }
+  // The rotation the editor shows: null when off, {error} when a choice is missing.
+  readRotateFields() {
+    const $ = (id) => this.shadowRoot.getElementById(id);
+    if (!$("c-rotate")?.checked) return null;
+    const members = [...this.shadowRoot.querySelectorAll(".c-rot:checked")].map((i) => i.value);
+    const who = $("c-member").value;
+    if (!members.includes(who)) members.unshift(who); // the one under Who is always in
+    if (members.length < 2) return { error: "Pick at least two kids to take turns" };
+    return { every: $("c-rot-every").value, members, start: $("c-rot-start").value || ymd(new Date()), offset: members.indexOf(who) };
+  }
   _syncChoreDialog() {
     const q = (sel) => this.shadowRoot.querySelector(sel);
     const r = this.ui.dialog.repeat;
+    if (q(".rotopts")) q(".rotopts").hidden = !this.ui.dialog.rotate;
     if (q(".dayopts")) q(".dayopts").hidden = r !== "days";
     if (q(".monthopts")) q(".monthopts").hidden = r !== "monthly";
     if (q(".startopt")) q(".startopt").hidden = r !== "days" && r !== "monthly";
@@ -110,11 +136,14 @@ export class ChoresView {
     if (!title) { this._toast(`Please name the ${KIND_WORD[this.ui.dialog.kind] || "chore"}`); return; }
     const sched = this.readRepeatFields();
     if (sched?.error) { this._toast(sched.error); return; }
+    const rot = this.readRotateFields();
+    if (rot?.error) { this._toast(rot.error); return; }
     const rec = {
       ...(c || { id: uid(), completions: [], created: ymd(new Date()) }),
       title, icon: this.ui.dialog.icon || "✅", member_id: $("c-member").value, kind: this.ui.dialog.kind || "chore",
       ...(sched || { repeat: "daily" }),
     };
+    if (rot) rec.rotate = rot; else delete rec.rotate;
     const chores = c ? this.data.chores.map((x) => (x.id === c.id ? rec : x)) : [...this.data.chores, rec];
     await this._set("chores", chores); this.closeDialog();
     if (this.ui.tab === "chores" && rec.kind !== this.choreKind) { this.choreKind = rec.kind; this.render(); } // show where it went
@@ -131,10 +160,22 @@ export class ChoresView {
     const lo = addDays(today, -35), hi = addDays(today, 30);
     const start = addDays(day, -1) < lo ? addDays(day, -1) : lo;
     const end = addDays(day, 1) > hi ? addDays(day, 1) : hi;
-    const thisWeek = this.weekStart(today);
-    const ranges = [3, 2, 1, 0].map((k) => { const w = addDays(thisWeek, -7 * k); return [ymd(w), ymd(addDays(w, 6))]; });
-    ranges.push([ymd(this.weekStart(day)), ymd(day)]);
+    // Totals over the last 4 score periods (Progress) and the one that holds the day on show (the column headers).
+    const sp = this.scorePeriod(), cur = periodStart(today, sp, this.weekStartDay());
+    const ranges = [3, 2, 1, 0].map((k) => { const s = periodShift(cur, sp, -k); return [ymd(s), ymd(periodEnd(s, sp))]; });
+    ranges.push([ymd(periodStart(day, sp, this.weekStartDay())), ymd(day)]);
     return { start: ymd(start), end: ymd(end), ranges, kinds: [this.choreKind] }; // totals for the kind on show
+  }
+  scorePeriod() { return ["week", "2weeks", "month"].includes(this.settings.score_period) ? this.settings.score_period : "week"; }
+  weekStartDay() { return Number(this.settings.week_start || 0); }
+  // Whose a chore is on a day (today if none): the server says for the days it shows on; otherwise worked out here.
+  _choreHolder(c, day = startOfDay(new Date())) { return this._choreState(c, day)?.member || choreHolder(c, day, this.weekStartDay()); }
+  // "87% this week", coloured by the score marks in Setup.
+  _scoreText(memberId, from, to) {
+    const w = this.completionStats(memberId, from, to);
+    if (!w.due) return "";
+    const pct = Math.round((w.done / w.due) * 100);
+    return ` · <span class="${scoreClass(pct, this.settings)}">${pct}% ${PERIOD_WORDS[this.scorePeriod()][0]}</span>`;
   }
   // Fetch again whenever chores change, the day changes or another range is needed; redraw when it arrives.
   // List items with a schedule (grown-ups' repeating things): the chore engine decides their days too.
@@ -164,12 +205,12 @@ export class ChoresView {
   // null if the chore isn't on that day, else {done, since}.
   _choreState(c, day) {
     const s = this._cv?.days?.[c.id]?.[ymd(day)];
-    return s ? { done: !!s[0], since: s[1] ? parseYmd(s[1]) : null } : null;
+    return s ? { done: !!s[0], since: s[1] ? parseYmd(s[1]) : null, member: s[2] || null } : null;
   }
   // A person's chores (of the given kinds; all if none given) that show on a day, each with its state.
   _choresOn(memberId, day, kinds = null) {
-    return (this.data.chores || []).filter((c) => c.member_id === memberId && (!kinds || kinds.includes(kindOf(c))))
-      .map((c) => ({ c, st: this._choreState(c, day) })).filter((x) => x.st);
+    return (this.data.chores || []).filter((c) => !kinds || kinds.includes(kindOf(c)))
+      .map((c) => ({ c, st: this._choreState(c, day) })).filter((x) => x.st && (x.st.member || x.c.member_id) === memberId);
   }
   // "since Oct 1" on a chore that was missed and is kept on the list until done.
   _sinceNote(st) {
@@ -184,21 +225,22 @@ export class ChoresView {
   // Progress: last 4 weeks of completion per person, for the kind the Chores tab is showing (read-only).
   renderProgress() {
     const kind = this.choreKind, [, kindLabel] = CHORE_KINDS.find(([k]) => k === kind);
-    const has = (m) => (this.data.chores || []).some((c) => c.member_id === m.id && kindOf(c) === kind);
+    const has = (m) => (this.data.chores || []).some((c) => (c.rotate ? c.rotate.members.includes(m.id) : c.member_id === m.id) && kindOf(c) === kind);
     const people = kidsOf(this.members).filter(has);
     const homes = kind === "chore" ? (this.members || []).filter((m) => m.role === "home" && has(m)) : [];
     const back = `<button data-action="chores-mode" data-mode="day">‹ ${kindLabel}</button>`;
     if (!people.length && !homes.length) return `<div class="toolbar"><div class="nav">${back}<h1>Progress</h1></div></div><div class="empty"><h2>Nothing here yet</h2><p>Add some on the ${kindLabel} tab to see weekly progress here.</p></div>`;
-    const thisWeek = this.weekStart(new Date());
-    const weeks = [3, 2, 1, 0].map((k) => addDays(thisWeek, -7 * k));
-    const label = (w, k) => (k === 3 ? "This week" : w.toLocaleDateString([], { month: "short", day: "numeric" }));
-    return `<div class="toolbar"><div class="nav">${back}<h1>Progress · ${kindLabel}</h1></div>${people.length ? `<span class="hint">Done, last 4 weeks</span>` : ""}</div>
+    const sp = this.scorePeriod(), cur = periodStart(new Date(), sp, this.weekStartDay());
+    const periods = [3, 2, 1, 0].map((k) => periodShift(cur, sp, -k));
+    const words = PERIOD_WORDS[sp];
+    const label = (w, k) => (k === 3 ? words[0][0].toUpperCase() + words[0].slice(1) : sp === "month" ? w.toLocaleDateString([], { month: "long" }) : w.toLocaleDateString([], { month: "short", day: "numeric" }));
+    return `<div class="toolbar"><div class="nav">${back}<h1>Progress · ${kindLabel}</h1></div>${people.length ? `<span class="hint">Done, last 4 ${words[1]}</span>` : ""}</div>
       ${people.length ? `<div class="progress">${people.map((m) => `<div class="prow" style="--c:${m.color}">
         <div class="pwho"><span class="av" style="background:${m.color}">${m.avatar}</span><b>${esc(m.name)}</b></div>
-        <div class="pbars">${weeks.map((w, k) => {
-          const st = this.completionStats(m.id, w, addDays(w, 6));
+        <div class="pbars">${periods.map((w, k) => {
+          const st = this.completionStats(m.id, w, periodEnd(w, sp));
           const pct = st.due ? Math.round((st.done / st.due) * 100) : null;
-          return `<div class="pbar" title="${st.done} of ${st.due} chores">
+          return `<div class="pbar ${scoreClass(pct, this.settings)}" title="${st.done} of ${st.due} chores">
             <div class="pcol"><i style="height:${pct === null ? 0 : Math.max(3, pct)}%"></i></div>
             <b>${pct === null ? "–" : `${pct}%`}</b><small>${label(w, k)}</small></div>`;
         }).join("")}</div></div>`).join("")}</div>` : ""}
@@ -226,7 +268,7 @@ export class ChoresView {
   }
   renderHomeLog(m) {
     const today = startOfDay(new Date());
-    const chores = (this.data.chores || []).filter((c) => c.member_id === m.id);
+    const chores = (this.data.chores || []).filter((c) => this._choreHolder(c, today) === m.id);
     const rows = chores.map((c) => {
       const done = [...(c.completions || [])].sort().reverse();
       const st = this._choreState(c, today);
@@ -252,16 +294,24 @@ export class ChoresView {
     const kind = this.choreKind, [, kindLabel] = CHORE_KINDS.find(([k]) => k === kind);
     const back = `<button data-action="chores-mode" data-mode="day">‹ ${kindLabel}</button>`;
     const kids = this.kindOwners(kind);
+    const today = startOfDay(new Date()), ws = this.weekStartDay();
+    // A rotating chore is listed under whoever has it now, with who's next.
+    const rotNote = (c) => {
+      if (!c.rotate) return "";
+      const next = choreHolder(c, periodShift(periodStart(today, c.rotate.every, ws, parseYmd(c.rotate.start)), c.rotate.every, 1), ws);
+      const who = this.members.find((m) => m.id === next);
+      return ` · 🔄 turns every ${ROTATIONS.find(([v]) => v === c.rotate.every)?.[1] || c.rotate.every}${who ? `, then ${esc(who.name)}` : ""}`;
+    };
     const cols = kids.map((m) => {
       const seen = new Set();
-      const chores = (this.data.chores || []).filter((c) => c.member_id === m.id && kindOf(c) === kind)
+      const chores = (this.data.chores || []).filter((c) => this._choreHolder(c, today) === m.id && kindOf(c) === kind)
         .filter((c) => { const k = (c.title || "").trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
         .sort((a, b) => (a.title || "").localeCompare(b.title || ""));
       return `<div class="ccol" style="--c:${m.color}">
         <div class="chead"><span class="av" style="background:${m.color}">${m.avatar}</span>
           <div><div class="cname">${esc(m.name)}</div><div class="cstars">${chores.length} ${chores.length === 1 ? KIND_WORD[kind] : kindLabel.toLowerCase()}</div></div></div>
         <div class="clist allchores">${chores.map((c) => `<div class="chore">
-            <div class="ctoggle static"><span class="ci">${esc(c.icon || "✅")}</span><span class="ct">${esc(c.title)}<small>🔁 ${esc(this._repeatText(c))}${c.repeat === "once" && c.start ? ` · ${esc(c.start)}` : ""}</small></span></div>
+            <div class="ctoggle static"><span class="ci">${esc(c.icon || "✅")}</span><span class="ct">${esc(c.title)}<small>🔁 ${esc(this._repeatText(c))}${c.repeat === "once" && c.start ? ` · ${esc(c.start)}` : ""}${rotNote(c)}</small></span></div>
             <button class="cedit" data-action="edit-chore" data-chore="${c.id}">⋯</button></div>`).join("") || `<p class="hint center">None yet</p>`}</div>
         <button class="add wide" data-action="new-chore" data-member="${m.id}" data-kind="${kind}">+ Add ${KIND_WORD[kind]}</button>
       </div>`;
@@ -285,13 +335,13 @@ export class ChoresView {
       return `<div class="ccol" style="--c:${m.color}">
         <div class="chead">
           <div class="ring" style="--p:${pct * 360}deg"><span class="av" style="background:${m.color}">${m.avatar}</span></div>
-          <div><div class="cname">${esc(m.name)}</div><div class="cstars">${done}/${chores.length} today${(() => { const w = this.completionStats(m.id, this.weekStart(day), day); return w.due ? ` · ${Math.round((w.done / w.due) * 100)}% this week` : ""; })()}</div></div>
+          <div><div class="cname">${esc(m.name)}</div><div class="cstars">${done}/${chores.length} today${this._scoreText(m.id, periodStart(day, this.scorePeriod(), this.weekStartDay()), day)}</div></div>
         </div>
         <div class="clist">${chores.map(({ c, st }) => {
           const dn = st.done;
           return `<div class="chore ${dn ? "done" : ""}">
             <button class="ctoggle" data-action="toggle-chore" data-chore="${c.id}">
-              <span class="ci">${esc(c.icon || "✅")}</span><span class="ct">${esc(c.title)}${this._sinceNote(st)}</span>
+              <span class="ci">${esc(c.icon || "✅")}</span><span class="ct">${esc(c.title)}${c.rotate ? ` <small class="rot" title="Takes turns">🔄</small>` : ""}${this._sinceNote(st)}</span>
 <span class="box">${dn ? "✓" : ""}</span></button>
             <button class="cedit" data-action="edit-chore" data-chore="${c.id}">⋯</button></div>`;
         }).join("") || `<p class="hint center">${pct === 0 && !chores.length ? `Nothing ${isToday ? "today" : "this day"}` : ""}</p>`}

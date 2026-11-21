@@ -50,6 +50,7 @@ window.hass = {
     case "skylight/mlb/team": return (window.MLB||{}).team||{team:109,errors:{},schedule:[],division:{name:"NL West",rows:[]},wildcard:{name:"NL wild card",spots:3,rows:[]},rooting:[]};
     case "skylight/diag/report": window.DIAG=msg.text; return null;
     case "skylight/chores/view": return window.FAKE_CHORES.choreView(D, msg);
+    case "skylight/chore/give": {const c=D.chores.find(x=>x.id===msg.chore_id); if(!c||!D.members.some(m=>m.id===msg.member_id)) throw {code:"invalid",message:"nf"}; window.FAKE_CHORES.giveChore(c, msg.member_id, new Date(), Number(D.settings.week_start||0)); push(); return null;}
     case "skylight/chore/toggle": {const c=D.chores.find(x=>x.id===msg.chore_id); const i=c.completions.indexOf(msg.date); if(i>=0){c.completions.splice(i,1); if(c.done_log) delete c.done_log[msg.date];}else{c.completions.push(msg.date); c.completions.sort(); (c.done_log||={})[msg.date]={at:new Date().toISOString(),by:"Test User"};} push(); return null;}
     case "skylight/stars/adjust": D.stars[msg.member_id]=(D.stars[msg.member_id]||0)+msg.delta; push(); return null;
     case "skylight/reward/redeem": {const r=D.rewards.find(x=>x.id===msg.reward_id); if(D.stars[msg.member_id]<r.cost) return {redeemed:false}; D.stars[msg.member_id]-=r.cost; push(); return {redeemed:true}}
@@ -102,8 +103,8 @@ window.hass = {
 };
 </script>
 <script type="module">
-import { choreView } from "/e2e/fake_chores.mjs";
+import { choreView, giveChore } from "/e2e/fake_chores.mjs";
 import "/skylight-panel.js";
-window.FAKE_CHORES = { choreView };
+window.FAKE_CHORES = { choreView, giveChore };
 const el=document.createElement("skylight-panel"); document.body.appendChild(el); el.hass=window.hass; window.el=el;
 </script></body></html>

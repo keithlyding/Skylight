@@ -50,6 +50,88 @@ def clean_repeat(spec: Any) -> dict | None:
 def kind_of(chore: dict) -> str:
     k = chore.get("kind")
     return k if k in KINDS else "chore"
+
+
+# ----- rotation: a chore that passes from kid to kid every day / week / 2 weeks / month -----
+ROTATIONS = ("day", "week", "2weeks", "month")
+SCORE_PERIODS = ("week", "2weeks", "month")  # how long a kid's completion score counts over (a setting)
+# Two-week score periods count from the week that holds this Sunday (the same rule in helpers.js).
+FORTNIGHT_ANCHOR = date(2024, 1, 7)
+
+
+def clean_rotate(spec: Any) -> dict | None:
+    """A chore's rotation {every, members, start, offset}, tidied, or None if it isn't one."""
+    if not isinstance(spec, dict) or spec.get("every") not in ROTATIONS:
+        return None
+    members = list(dict.fromkeys(str(m) for m in spec.get("members") or [] if isinstance(m, str) and m))[:20]
+    if len(members) < 2:
+        return None
+    start = str(spec.get("start") or "")
+    try:
+        date.fromisoformat(start)
+    except ValueError:
+        return None
+    try:
+        offset = int(spec.get("offset") or 0)
+    except (TypeError, ValueError):
+        offset = 0
+    return {"every": spec["every"], "members": members, "start": start, "offset": offset % len(members)}
+
+
+def period_start(d: date, every: str, week_start: int = 0, anchor: date | None = None) -> date:
+    """First day of the day/week/2-week/month period that holds `d`. Two-week periods count from the week
+    that holds `anchor` (a rotation's start; scores use FORTNIGHT_ANCHOR)."""
+    if every == "day":
+        return d
+    if every == "week":
+        return _week_start(d, week_start)
+    if every == "2weeks":
+        a = _week_start(anchor or FORTNIGHT_ANCHOR, week_start)
+        w = _week_start(d, week_start)
+        return w - timedelta(days=7 * (((w - a).days // 7) % 2))
+    if every == "month":
+        return d.replace(day=1)
+    raise ValueError(every)
+
+
+def period_shift(start: date, every: str, n: int) -> date:
+    """The first day of the period `n` periods after the one starting at `start` (n may be negative)."""
+    if every == "month":
+        m = start.month - 1 + n
+        return date(start.year + m // 12, m % 12 + 1, 1)
+    return start + timedelta(days=n * {"day": 1, "week": 7, "2weeks": 14}[every])
+
+
+def period_index(d: date, every: str, week_start: int = 0, anchor: date | None = None) -> int:
+    """How many periods `d` is after the anchor's period (negative before it)."""
+    a = anchor or FORTNIGHT_ANCHOR
+    pa, pd = period_start(a, every, week_start, a), period_start(d, every, week_start, a)
+    if every == "month":
+        return (pd.year - pa.year) * 12 + pd.month - pa.month
+    return (pd - pa).days // {"day": 1, "week": 7, "2weeks": 14}[every]
+
+
+def member_on(chore: dict, on: date, week_start: int = 0) -> str:
+    """Whose chore it is on a day: its member, or the kid whose turn it is in the rotation."""
+    rot = chore.get("rotate")
+    if not rot:
+        return chore.get("member_id") or ""
+    members = rot["members"]
+    p = period_index(on, rot["every"], week_start, date.fromisoformat(rot["start"]))
+    return members[(p + int(rot.get("offset") or 0)) % len(members)]
+
+
+def give(chore: dict, member_id: str, today: date, week_start: int = 0) -> None:
+    """Hand a chore to someone from today: a rotating chore makes it their turn this period (the rotation
+    carries on from there); any other chore simply becomes theirs."""
+    rot = chore.get("rotate")
+    if not rot:
+        chore["member_id"] = member_id
+        return
+    if member_id not in rot["members"]:
+        raise ValueError("not in this chore's rotation")
+    p = period_index(today, rot["every"], week_start, date.fromisoformat(rot["start"]))
+    rot["offset"] = (rot["members"].index(member_id) - p) % len(rot["members"])
 LOOKBACK_DAYS = 400  # how far back to look for a missed occurrence
 
 
@@ -222,6 +304,29 @@ def day_states(chore: dict, start: date, end: date, week_start: int = 1) -> dict
                 done = any(c == b for c in comps)
                 out[b] = [done, a if (not done and occ < d) else None]
         d += timedelta(days=1)
+    return out
+
+
+def member_stats(chore: dict, start: date, end: date, today: date, week_start: int = 0) -> dict[str, list[int]]:
+    """{member: [due, done]} between two days: a rotating chore's days count for whoever had it then."""
+    rot = chore.get("rotate")
+    if not rot:
+        due, done = stats(chore, start, end, today, week_start)
+        return {chore.get("member_id") or "": [due, done]}
+    every, anchor = rot["every"], date.fromisoformat(rot["start"])
+    if every == "day" and chore.get("repeat") == "weekly":
+        every = "week"  # a once-a-week chore counts per week: the week's first holder gets it
+    out: dict[str, list[int]] = {}
+    p = period_start(start, every, week_start, anchor)
+    while p <= end:
+        q = period_shift(p, every, 1) - timedelta(days=1)
+        lo, hi = max(p, start), min(q, end)
+        due, done = stats(chore, lo, hi, today, week_start)
+        if due:
+            t = out.setdefault(member_on(chore, lo, week_start), [0, 0])
+            t[0] += due
+            t[1] += done
+        p = period_shift(p, every, 1)
     return out
 
 

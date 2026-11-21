@@ -1,7 +1,7 @@
 /* Skylight panel: constants and helpers shared by every part of the panel (no DOM). */
 
 export const DEFAULT_APP_NAME = "Lyding Strike";
-export const PANEL_VERSION = "1.69.4";
+export const PANEL_VERSION = "1.70.0";
 // Profile colors: each column is a color family, rows go light -> dark.
 export const MEMBER_COLORS = [
   // light
@@ -194,6 +194,37 @@ export const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDa
 export const sameDay = (a, b) => ymd(a) === ymd(b);
 // Python weekday: Mon=0..Sun=6
 export const pyWeekday = (d) => (d.getDay() + 6) % 7;
+// ----- chore periods and rotation (the same rules as chores.py; a parity test checks they agree) -----
+export const ROTATIONS = [["day", "day"], ["week", "week"], ["2weeks", "2 weeks"], ["month", "month"]];
+export const SCORE_PERIODS = [["week", "Each week"], ["2weeks", "Every 2 weeks"], ["month", "Each month"]];
+// "this week" / "weeks" for each period
+export const PERIOD_WORDS = { day: ["today", "days"], week: ["this week", "weeks"], "2weeks": ["these 2 weeks", "2-week periods"], month: ["this month", "months"] };
+const FORTNIGHT_ANCHOR = new Date(2024, 0, 7); // a Sunday: 2-week score periods count from the week that holds it
+export const weekStartOf = (d, ws) => addDays(startOfDay(d), -((d.getDay() - ws + 7) % 7));
+
+export const periodStart = (d, every, ws, anchor = null) => {
+  d = startOfDay(d);
+  if (every === "day") return d;
+  if (every === "week") return weekStartOf(d, ws);
+  if (every === "2weeks") { const a = weekStartOf(anchor || FORTNIGHT_ANCHOR, ws), w = weekStartOf(d, ws); return addDays(w, -7 * (((Math.floor(daysBetween(a, w) / 7) % 2) + 2) % 2)); }
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+};
+export const periodShift = (start, every, n) => (every === "month" ? new Date(start.getFullYear(), start.getMonth() + n, 1) : addDays(start, n * { day: 1, week: 7, "2weeks": 14 }[every]));
+export const periodEnd = (start, every) => addDays(periodShift(start, every, 1), -1);
+export const periodIndex = (d, every, ws, anchor) => {
+  const a = periodStart(anchor, every, ws, anchor), b = periodStart(d, every, ws, anchor);
+  if (every === "month") return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
+  return Math.floor(daysBetween(a, b) / { day: 1, week: 7, "2weeks": 14 }[every]);
+};
+// Whose chore it is on a day: its member, or the kid whose turn it is.
+export const choreHolder = (c, day, ws) => {
+  const r = c.rotate;
+  if (!r?.members?.length) return c.member_id;
+  const n = r.members.length, p = periodIndex(day, r.every, ws, parseYmd(r.start));
+  return r.members[(((p + (Number(r.offset) || 0)) % n) + n) % n];
+};
+// Colour of a kid's completion score: red below the red mark, yellow below the yellow mark, else green.
+export const scoreClass = (pct, s) => (pct === null ? "" : pct < Number(s?.score_red ?? 80) ? "hlbad" : pct < Number(s?.score_yellow ?? 90) ? "hlwarn" : "hlgood");
 export const isoWeek = (d) => {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   const day = t.getUTCDay() || 7;

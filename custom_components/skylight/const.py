@@ -3,7 +3,7 @@
 DOMAIN = "skylight"  # internal id; kept so existing installs, data and entity ids carry on
 DEFAULT_APP_NAME = "Lyding Strike"
 APP_NAME_MAX = 40
-VERSION = "1.69.4"
+VERSION = "1.70.0"
 
 STORAGE_KEY = "skylight.data"
 STORAGE_VERSION = 1
@@ -69,6 +69,10 @@ DEFAULT_DATA = {
         "app_name": DEFAULT_APP_NAME,
         "weather_entity": None,
         "week_start": 0,
+        # Kids' chore scores: the period they count over, and the marks below which they turn yellow / red.
+        "score_period": "week",
+        "score_yellow": 90,
+        "score_red": 80,
         "clock_24h": False,
         "screensaver_minutes": 10,
         "photo_seconds": 15,

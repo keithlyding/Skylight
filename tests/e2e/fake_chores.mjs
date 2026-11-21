@@ -1,7 +1,7 @@
 // Test double only: a stand-in for Home Assistant's chores.py, so the fake HA page can answer
 // skylight/chores/view. The real panel has no chore rules; the Python tests cover the real ones.
 
-import { ymd, parseYmd, addDays, startOfDay, pyWeekday, isoWeek } from "/src/helpers.js";
+import { ymd, parseYmd, addDays, startOfDay, pyWeekday, isoWeek, periodStart, periodShift, choreHolder, periodIndex } from "/src/helpers.js";
 // ---------- the rules, as the panel had them before v1.37 (when chores.py became the only copy) ----------
 export const EVERY_WEEKS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 13, 16, 20, 26, 52];
 export const EVERY_MONTHS = [1, 2, 3, 4, 6, 12];
@@ -101,9 +101,31 @@ const stats = (c, from, to, ws) => {
   return [due, done];
 };
 
+// {member: [due, done]}: a rotating chore's days count for whoever had it then (chores.member_stats).
+export const memberStats = (c, from, to, ws) => {
+  if (!c.rotate) { const [due, done] = stats(c, from, to, ws); return { [c.member_id || ""]: [due, done] }; }
+  let every = c.rotate.every; const anchor = parseYmd(c.rotate.start);
+  if (every === "day" && c.repeat === "weekly") every = "week";
+  const out = {};
+  for (let p = periodStart(from, every, ws, anchor); p <= to; p = periodShift(p, every, 1)) {
+    const q = addDays(periodShift(p, every, 1), -1);
+    const lo = p > from ? p : from, hi = q < to ? q : to;
+    const [due, done] = stats(c, lo, hi, ws);
+    if (due) { const t = (out[choreHolder(c, lo, ws)] ||= [0, 0]); t[0] += due; t[1] += done; }
+  }
+  return out;
+};
+// chores.give: a rotating chore makes it their turn this period; any other simply becomes theirs.
+export const giveChore = (c, memberId, today, ws) => {
+  if (!c.rotate) { c.member_id = memberId; return; }
+  if (!c.rotate.members.includes(memberId)) throw { code: "invalid", message: "not in this chore's rotation" };
+  const p = periodIndex(today, c.rotate.every, ws, parseYmd(c.rotate.start)), n = c.rotate.members.length;
+  c.rotate.offset = (((c.rotate.members.indexOf(memberId) - p) % n) + n) % n;
+};
 // Same shape as the real skylight/chores/view result.
 export function choreView(D, msg) {
   const days = {};
+  const ws = Number(D.settings?.week_start || 0);
   const repeating = (D.lists || []).flatMap((l) => (l.items || []).filter((i) => i.repeat));
   for (const c of [...(D.chores || []), ...repeating]) {
     const out = (days[c.id] = {});
@@ -111,15 +133,14 @@ export function choreView(D, msg) {
       if (!choreDue(c, d)) continue;
       const since = choreOverdueSince(c, d);
       out[ymd(d)] = [choreDone(c, d), since ? ymd(since) : null];
+      if (c.rotate) out[ymd(d)].push(choreHolder(c, d, ws));
     }
   }
-  const ws = Number(D.settings?.week_start || 0);
   const statsOut = (msg.ranges || []).map(([a, b]) => {
     const per = {};
     for (const c of D.chores || []) {
       if (msg.kinds && !msg.kinds.includes(c.kind || "chore")) continue;
-      const [due, done] = stats(c, parseYmd(a), parseYmd(b), ws);
-      const t = (per[c.member_id || ""] ||= [0, 0]); t[0] += due; t[1] += done;
+      for (const [m, [due, done]] of Object.entries(memberStats(c, parseYmd(a), parseYmd(b), ws))) { const t = (per[m] ||= [0, 0]); t[0] += due; t[1] += done; }
     }
     return per;
   });

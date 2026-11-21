@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.69.4";
-import { STYLES } from "./styles.js?v=1.69.4";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.69.4";
-import { CalendarView } from "./calendar.js?v=1.69.4";
-import { WeatherView } from "./weather.js?v=1.69.4";
-import { HomeView } from "./home.js?v=1.69.4";
-import { ChoresView } from "./chores.js?v=1.69.4";
-import { MealsView } from "./meals.js?v=1.69.4";
-import { ListsView } from "./lists.js?v=1.69.4";
-import { PhotosView } from "./photos.js?v=1.69.4";
-import { SettingsView } from "./settings.js?v=1.69.4";
-import { PickersView } from "./pickers.js?v=1.69.4";
-import { keepAwake } from "./wake.js?v=1.69.4";
-import { MlbView } from "./mlb.js?v=1.69.4";
-import { TravelView } from "./travel.js?v=1.69.4";
-import { NotesView } from "./notes.js?v=1.69.4";
-import { VerseView } from "./verses.js?v=1.69.4";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.70.0";
+import { STYLES } from "./styles.js?v=1.70.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.70.0";
+import { CalendarView } from "./calendar.js?v=1.70.0";
+import { WeatherView } from "./weather.js?v=1.70.0";
+import { HomeView } from "./home.js?v=1.70.0";
+import { ChoresView } from "./chores.js?v=1.70.0";
+import { MealsView } from "./meals.js?v=1.70.0";
+import { ListsView } from "./lists.js?v=1.70.0";
+import { PhotosView } from "./photos.js?v=1.70.0";
+import { SettingsView } from "./settings.js?v=1.70.0";
+import { PickersView } from "./pickers.js?v=1.70.0";
+import { keepAwake } from "./wake.js?v=1.70.0";
+import { MlbView } from "./mlb.js?v=1.70.0";
+import { TravelView } from "./travel.js?v=1.70.0";
+import { NotesView } from "./notes.js?v=1.70.0";
+import { VerseView } from "./verses.js?v=1.70.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss"]);
@@ -768,7 +768,8 @@ export class SkylightPanel extends HTMLElement {
       case "move-chores": {
         const m = this.ui.dialog.member, to = this.shadowRoot.getElementById("m-movechores")?.value;
         if (!m || !to) break;
-        await this._set("chores", D.chores.map((c) => (c.member_id === m.id ? { ...c, member_id: to } : c)));
+        await this._set("chores", D.chores.map((c) => ({ ...c, member_id: c.member_id === m.id ? to : c.member_id,
+          ...(c.rotate?.members.includes(m.id) ? { rotate: { ...c.rotate, members: [...new Set(c.rotate.members.map((x) => (x === m.id ? to : x)))] } } : {}) })));
         this._toast("Chores moved"); this.renderDialog(); break;
       }
       case "roles-reviewed": await this._set("settings", { roles_review: false }); break;
@@ -904,7 +905,12 @@ export class SkylightPanel extends HTMLElement {
       case "delete-member": {
         const m = this.ui.dialog.member;
         if (!confirm(`Remove ${m.name}? Their chores are removed too; calendars are kept.`)) return;
-        await this._set("chores", D.chores.filter((c) => c.member_id !== m.id));
+        // Their own chores go; a rotation they were in carries on without them (one kid left: just that kid's)
+        await this._set("chores", D.chores.filter((c) => c.rotate?.members.includes(m.id) || c.member_id !== m.id).map((c) => {
+          if (!c.rotate?.members.includes(m.id)) return c;
+          const members = c.rotate.members.filter((x) => x !== m.id);
+          return members.length >= 2 ? { ...c, member_id: members[0], rotate: { ...c.rotate, members, offset: 0 } } : { ...c, member_id: members[0], rotate: undefined };
+        }));
         await this._set("members", D.members.filter((x) => x.id !== m.id));
         this.closeDialog(); break;
       }
@@ -975,6 +981,12 @@ export class SkylightPanel extends HTMLElement {
       case "chore-type": { const dlg = this.ui.dialog; if (dlg?.type === "chore" && dlg.kind !== d.kind) { dlg.kind = d.kind; this.renderDialog(); } break; }
       case "edit-chore": this.openChoreDialog(D.chores.find((c) => c.id === d.chore)); break;
       case "chore-repeat": this.ui.dialog.repeat = el.value; this._syncChoreDialog(); break;
+      case "chore-rotate": this.ui.dialog.rotate = el.checked; this._syncChoreDialog(); break;
+      case "chore-give": { // hand the chore being edited to another kid, from today
+        const c = this.ui.dialog?.chore; if (!c) break;
+        await this._ws({ type: "skylight/chore/give", chore_id: c.id, member_id: d.member });
+        this.closeDialog(); this._toast(`Moved to ${d.name}`); break;
+      }
       case "chore-every": this._syncChoreDialog(); break;
       case "save-chore": await this.saveChore(); break;
       case "delete-chore": await this._set("chores", D.chores.filter((c) => c.id !== this.ui.dialog.chore.id)); this.closeDialog(); break;

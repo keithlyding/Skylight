@@ -265,7 +265,12 @@ header { display:flex; align-items:center; gap:16px; padding:max(14px, env(safe-
 .hlhead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .hlhead .ci { font-size:22px; }
 .hltitle { display:flex; flex-direction:column; flex:1; min-width:0; } .hltitle small { color:var(--muted); }
-.hlbad { color:var(--danger, #c0392b); font-weight:700; } .hlwarn { color:#e67e22; font-weight:700; }
+.hlbad { color:var(--danger, #c0392b); font-weight:700; } .hlwarn { color:#e67e22; font-weight:700; } .hlgood { color:#27ae60; font-weight:700; }
+.pbar.hlbad b, .pbar.hlwarn b, .pbar.hlgood b { color:inherit; } .pbar.hlbad .pcol i { background:var(--danger, #c0392b); } .pbar.hlwarn .pcol i { background:#e67e22; } .pbar.hlgood .pcol i { background:#27ae60; }
+.ct .rot { font-weight:500; opacity:.7; }
+.giverow { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:4px 0 8px; } .giverow > span { font-weight:700; color:var(--muted); }
+.giverow .give { border:2px solid var(--c); background:var(--card); color:var(--text); border-radius:999px; padding:8px 14px; font-weight:700; }
+.giverow .hint { flex-basis:100%; margin:0; }
 .hllast { margin:4px 0 0 32px; }
 .hlhist { margin:4px 0 0 32px; } .hlhist summary { cursor:pointer; color:var(--muted); } .hlhist ul { margin:6px 0 0; padding-left:18px; color:var(--muted); }
 .prow { display:flex; align-items:center; gap:16px; background:var(--card); border-radius:var(--radius); padding:14px 18px; border-left:6px solid var(--c); box-shadow:0 2px 10px rgba(60,50,30,.06); }

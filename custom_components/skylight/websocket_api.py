@@ -38,6 +38,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_toggle_chore,
         ws_diag_report,
         ws_chore_view,
+        ws_chore_give,
         ws_move_list_item,
         ws_list_add_item,
         ws_list_update_item,
@@ -289,6 +290,10 @@ def ws_chore_view(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     today = dt_util.now().date()
     week_start = int(data["settings"].get("week_start") or 0)
     days = {c["id"]: chores.day_states(c, start, end, week_start) for c in data["chores"]}
+    for c in data["chores"]:  # a rotating chore says whose it is each day: [done, since, member]
+        if c.get("rotate"):
+            for day, st in days[c["id"]].items():
+                st.append(chores.member_on(c, date.fromisoformat(day), week_start))
     for lst in data.get("lists", []):  # repeating list items follow the same rules
         for it in lst.get("items", []):
             if it.get("repeat") and it.get("id"):
@@ -300,12 +305,29 @@ def ws_chore_view(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         for c in data["chores"]:
             if kinds and chores.kind_of(c) not in kinds:
                 continue
-            due, done = chores.stats(c, a, b, today, week_start)
-            t = per.setdefault(c.get("member_id") or "", [0, 0])
-            t[0] += due
-            t[1] += done
+            for member, (due, done) in chores.member_stats(c, a, b, today, week_start).items():
+                t = per.setdefault(member, [0, 0])
+                t[0] += due
+                t[1] += done
         totals.append(per)
     connection.send_result(msg["id"], {"today": today.isoformat(), "days": days, "stats": totals})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "skylight/chore/give",
+    vol.Required("chore_id"): str,
+    vol.Required("member_id"): str,
+})
+@websocket_api.async_response
+@security.gated
+async def ws_chore_give(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Hand a chore to another kid from today (a tap in the chore editor)."""
+    try:
+        await _store(hass).async_give_chore(msg["chore_id"], msg["member_id"], dt_util.now().date())
+    except (KeyError, ValueError) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

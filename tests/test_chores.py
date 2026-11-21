@@ -2,7 +2,7 @@
 
 import importlib.util
 import pathlib
-from datetime import date
+from datetime import date, timedelta
 
 
 _spec = importlib.util.spec_from_file_location(
@@ -267,3 +267,140 @@ async def test_toggle_records_time_and_user(hass, tmp_path, hass_storage, hass_w
     entry = hass.data["skylight"]["store"].data["chores"][0]["done_log"]["2026-10-03"]
     assert entry["at"].startswith("20") and "T" in entry["at"]
     assert entry.get("by")  # the logged-in test user's name
+
+
+# ----- rotation: a chore that passes between kids -----
+
+def test_rotation_member_on():
+    c = {"member_id": "z", "repeat": "daily", "rotate": {"every": "week", "members": ["z", "c", "r"], "start": "2026-10-04", "offset": 0}}
+    week = {"2026-10-03": "r", "2026-10-04": "z", "2026-10-10": "z", "2026-10-11": "c", "2026-10-18": "r", "2026-10-25": "z"}
+    for d, who in week.items():
+        assert chores.member_on(c, date.fromisoformat(d)) == who, d  # Sunday weeks; before the start it counts back
+    c["rotate"]["offset"] = 1
+    assert chores.member_on(c, date(2026, 10, 4)) == "c"
+    assert chores.member_on({"member_id": "z"}, date(2026, 10, 4)) == "z"  # not rotating
+    m = {"rotate": {"every": "month", "members": ["a", "b"], "start": "2026-01-15", "offset": 0}}
+    assert [chores.member_on(m, date(2026, mo, 1)) for mo in (1, 2, 3, 12)] == ["a", "b", "a", "b"]
+    f = {"rotate": {"every": "2weeks", "members": ["a", "b"], "start": "2026-10-07", "offset": 0}}
+    assert [chores.member_on(f, date(2026, 10, d)) for d in (4, 10, 11, 17, 18, 24, 25)] == ["a", "a", "a", "a", "b", "b", "b"]
+    assert chores.member_on(f, date(2026, 11, 1)) == "a"
+    dd = {"rotate": {"every": "day", "members": ["a", "b", "c"], "start": "2026-10-01", "offset": 0}}
+    assert [chores.member_on(dd, date(2026, 10, d)) for d in (1, 2, 3, 4)] == ["a", "b", "c", "a"]
+    # Monday weeks move the boundary (offset is 1 here: Oct 5-11 is the second week, Oct 12-18 the third)
+    assert chores.member_on(c, date(2026, 10, 11), week_start=1) == "r" and chores.member_on(c, date(2026, 10, 12), week_start=1) == "z"
+
+
+def test_rotation_periods():
+    assert chores.period_start(date(2026, 10, 17), "week") == date(2026, 10, 11)
+    assert chores.period_start(date(2026, 10, 17), "week", week_start=1) == date(2026, 10, 12)
+    assert chores.period_start(date(2026, 10, 17), "month") == date(2026, 10, 1)
+    assert chores.period_start(date(2026, 10, 17), "day") == date(2026, 10, 17)
+    # two-week score periods are the same on every screen: counted from the week of Jan 7 2024
+    assert chores.period_start(date(2026, 10, 17), "2weeks") == chores.period_start(date(2026, 10, 24), "2weeks") == date(2026, 10, 11)
+    assert chores.period_start(date(2026, 10, 25), "2weeks") == date(2026, 10, 25)
+    assert chores.period_shift(date(2026, 10, 11), "2weeks", 1) == date(2026, 10, 25)
+    assert chores.period_shift(date(2026, 12, 1), "month", 1) == date(2027, 1, 1) and chores.period_shift(date(2026, 1, 1), "month", -1) == date(2025, 12, 1)
+    assert chores.period_index(date(2026, 10, 24), "week", anchor=date(2026, 10, 4)) == 2
+    assert chores.period_index(date(2026, 10, 3), "week", anchor=date(2026, 10, 4)) == -1
+
+
+def test_clean_rotate():
+    ok = chores.clean_rotate({"every": "week", "members": ["a", "b", "a"], "start": "2026-10-04", "offset": 5})
+    assert ok == {"every": "week", "members": ["a", "b"], "start": "2026-10-04", "offset": 1}
+    assert chores.clean_rotate({"every": "week", "members": ["a"], "start": "2026-10-04"}) is None  # one kid is no rotation
+    assert chores.clean_rotate({"every": "fortnight", "members": ["a", "b"], "start": "2026-10-04"}) is None
+    assert chores.clean_rotate({"every": "week", "members": ["a", "b"], "start": "soon"}) is None
+    assert chores.clean_rotate("week") is None
+
+
+def test_rotation_stats_go_to_whoever_had_it():
+    today = date(2026, 10, 24)
+    c = {"member_id": "z", "repeat": "daily", "created": "2026-10-01", "completions": ["2026-10-12", "2026-10-13", "2026-10-19"],
+         "rotate": {"every": "week", "members": ["z", "c", "r"], "start": "2026-10-04", "offset": 0}}
+    # Oct 11-17 was c's week (2 of 7 done), Oct 18-24 r's (1 of 7)
+    assert chores.member_stats(c, date(2026, 10, 11), date(2026, 10, 24), today) == {"c": [7, 2], "r": [7, 1]}
+    assert chores.member_stats(c, date(2026, 10, 14), date(2026, 10, 20), today) == {"c": [4, 0], "r": [3, 1]}  # part weeks
+    plain = {"member_id": "z", "repeat": "daily", "created": "2026-10-01", "completions": ["2026-10-12"]}
+    assert chores.member_stats(plain, date(2026, 10, 11), date(2026, 10, 17), today) == {"z": [7, 1]}
+    # a once-a-week chore rotating daily counts per week, for the week's first holder
+    wk = {"repeat": "weekly", "created": "2026-10-01", "completions": ["2026-10-13"],
+          "rotate": {"every": "day", "members": ["a", "b"], "start": "2026-10-11", "offset": 0}}
+    assert chores.member_stats(wk, date(2026, 10, 11), date(2026, 10, 17), today) == {"a": [1, 1]}
+
+
+def test_give():
+    c = {"member_id": "z", "repeat": "daily", "rotate": {"every": "week", "members": ["z", "c", "r"], "start": "2026-10-04", "offset": 0}}
+    assert chores.member_on(c, date(2026, 10, 17)) == "c"
+    chores.give(c, "z", date(2026, 10, 17))  # Sam takes this week; the rotation carries on from there
+    assert c["rotate"]["offset"] == 2
+    assert [chores.member_on(c, date(2026, 10, d)) for d in (17, 24, 31)] == ["z", "c", "r"]
+    import pytest
+    with pytest.raises(ValueError):
+        chores.give(c, "x", date(2026, 10, 17))
+    plain = {"member_id": "z", "repeat": "daily"}
+    chores.give(plain, "c", date(2026, 10, 17))
+    assert plain["member_id"] == "c"
+
+
+async def test_chore_view_and_give_with_rotation(hass, tmp_path, hass_storage, hass_ws_client):
+    from homeassistant.setup import async_setup_component
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from homeassistant.util import dt as dt_util
+    hass.config.config_dir = str(tmp_path)
+    today = dt_util.now().date()
+    start = (today - timedelta(days=today.weekday() + 1 + 7)).isoformat()  # the Sunday a week before this week's
+    hass_storage["skylight.data"] = {"version": 1, "key": "skylight.data", "data": {
+        "members": [{"id": "a", "name": "A", "role": "kid", "color": "#123456", "avatar": "x", "calendars": []},
+                    {"id": "b", "name": "B", "role": "kid", "color": "#123456", "avatar": "y", "calendars": []}],
+        "chores": [{"id": "c1", "member_id": "a", "title": "Dishes", "repeat": "daily", "created": start, "completions": [today.isoformat()],
+                    "rotate": {"every": "week", "members": ["a", "b"], "start": start, "offset": 0}}]}}
+    assert await async_setup_component(hass, "http", {})
+    e = MockConfigEntry(domain="skylight", data={})
+    e.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    store = hass.data["skylight"]["store"]
+    ws = await hass_ws_client(hass)
+    t = today.isoformat()
+    await ws.send_json({"id": 1, "type": "skylight/chores/view", "start": t, "end": t, "ranges": [[t, t]]})
+    r = (await ws.receive_json())["result"]
+    assert r["days"] == {"c1": {t: [True, None, "b"]}}  # the second week: B's turn
+    assert r["stats"] == [{"b": [1, 1]}]
+    await ws.send_json({"id": 2, "type": "skylight/chore/give", "chore_id": "c1", "member_id": "a"})
+    assert (await ws.receive_json())["success"]
+    assert store.data["chores"][0]["rotate"]["offset"] == 1
+    await ws.send_json({"id": 3, "type": "skylight/chores/view", "start": t, "end": t, "ranges": [[t, t]]})
+    assert (await ws.receive_json())["result"]["days"]["c1"][t][2] == "a"
+    await ws.send_json({"id": 4, "type": "skylight/chore/give", "chore_id": "c1", "member_id": "zz"})
+    assert not (await ws.receive_json())["success"]
+
+
+def test_rotation_math_matches_the_panel():
+    """helpers.js works out whose turn it is for the All view; it must agree with chores.py."""
+    import json
+    import subprocess
+    import shutil
+    import pytest
+    from panel_js import HELPERS
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    cases = []
+    for every, start in (("week", "2026-10-07"), ("2weeks", "2026-10-07"), ("month", "2026-01-15"), ("day", "2026-10-01")):
+        for ws in (0, 1):
+            for off in (0, 2):
+                cases.append({"every": every, "start": start, "ws": ws, "offset": off})
+    script = HELPERS + f"""
+    const cases = {json.dumps(cases)}; const out = [];
+    for (const k of cases) {{
+      const c = {{ member_id: "a", rotate: {{ every: k.every, members: ["a", "b", "c"], start: k.start, offset: k.offset }} }};
+      for (let d = parseYmd("2025-11-20"); d <= parseYmd("2027-03-05"); d = addDays(d, 1)) out.push(choreHolder(c, d, k.ws));
+    }}
+    console.log(JSON.stringify(out));"""
+    got = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    want = []
+    for k in cases:
+        c = {"member_id": "a", "rotate": {"every": k["every"], "members": ["a", "b", "c"], "start": k["start"], "offset": k["offset"]}}
+        d = date(2025, 11, 20)
+        while d <= date(2027, 3, 5):
+            want.append(chores.member_on(c, d, week_start=k["ws"]))
+            d += timedelta(days=1)
+    assert got == want

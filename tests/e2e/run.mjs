@@ -1374,6 +1374,72 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  // Chores that take turns between the kids, a one-tap "give to", and period scores coloured by the marks in Setup.
+  async chore_rotation(browser, base) {
+    // Sat Oct 17 2026, Sunday weeks: Dishes rotates Sam → Ava → Leo weekly from Oct 4, so Oct 11-17 is Ava's week.
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T12:00:00", setup: () => {
+      D.chores.push({ id: "rot", member_id: "z", title: "Dishes", icon: "🍽️", repeat: "daily", completions: [], created: "2026-10-01", rotate: { every: "week", members: ["z", "c", "r"], start: "2026-10-04", offset: 0 } });
+      push();
+    } });
+    await p.tab("chores");
+    const colOf = async (title) => p.evaluate((t) => [...el.shadowRoot.querySelectorAll(".chores .ccol")].filter((c) => [...c.querySelectorAll(".ctoggle .ct")].some((b) => b.textContent.trim().startsWith(t))).map((c) => c.querySelector(".cname").textContent), title);
+    eq(await colOf("Dishes"), ["Ava"], "this week it is Ava's");
+    check((await p.S('.chores .ctoggle:has-text("Dishes") .rot').count()) === 1, "marked as taking turns");
+    await p.evaluate(() => { el.ui.choreDay = new Date(2026, 9, 18); el.render(); }); await wait(p, 400);
+    eq(await colOf("Dishes"), ["Leo"], "next week Leo's");
+    await p.evaluate(() => { el.ui.choreDay = new Date(2026, 9, 10); el.render(); }); await wait(p, 400);
+    eq(await colOf("Dishes"), ["Sam"], "last week Sam's");
+    await p.evaluate(() => { el.ui.choreDay = new Date(2026, 9, 17); el.render(); }); await wait(p, 400);
+    // Give to: open the editor from Ava's column and tap Sam
+    await p.S('.chores .cedit[data-chore="rot"]').click(); await wait(p, 300);
+    eq((await text(p.S(".giverow .give"))), ["⚾ Sam", "🎀 Leo"], "give-to offers the other kids in the rotation");
+    eq(await p.S("#c-rotate").isChecked(), true, "the editor shows it takes turns");
+    await p.S('.giverow .give[data-member="z"]').click(); await wait(p, 400);
+    eq(await p.evaluate(() => el.ui.dialog), null, "one tap: editor closed");
+    eq(await colOf("Dishes"), ["Sam"], "Sam has it this week");
+    eq(await p.evaluate(() => D.chores.find((c) => c.id === "rot").rotate.offset), 2, "the rotation moved to Sam this week");
+    await p.evaluate(() => { el.ui.choreDay = new Date(2026, 9, 24); el.render(); }); await wait(p, 400);
+    eq(await colOf("Dishes"), ["Ava"], "and carries on: Ava next week");
+    await p.evaluate(() => { el.ui.choreDay = new Date(2026, 9, 17); el.render(); }); await wait(p, 400);
+    // A plain chore: give-to just moves it
+    await p.S('.chores .cedit[data-chore="4"]').click(); await wait(p, 300);
+    await p.S('.giverow .give[data-member="r"]').click(); await wait(p, 400);
+    eq(await p.evaluate(() => D.chores.find((c) => c.title === "Put Away Dishes").member_id), "r", "a plain chore is simply Leo's now");
+    // Make a new rotating chore in the editor: every 2 weeks between all three, starting with Leo
+    await p.S('.chores [data-action="new-chore"][data-member="r"]').first().click(); await wait(p, 300);
+    await p.S("#c-title").fill("Trash cans"); await p.S("#c-rotate").check(); await wait(p, 100);
+    eq(await p.evaluate(() => el.shadowRoot.querySelector(".rotopts").hidden), false, "turn options appear");
+    await p.S("#c-rot-every").selectOption("2weeks");
+    await p.S('[data-action="save-chore"]').click(); await wait(p, 400);
+    const made = await p.evaluate(() => D.chores.find((c) => c.title === "Trash cans"));
+    eq([made.member_id, made.rotate.every, made.rotate.members, made.rotate.offset, made.rotate.start], ["r", "2weeks", ["z", "c", "r"], 2, "2026-10-17"], "saved with Leo first in the order shown");
+    eq(await colOf("Trash cans"), ["Leo"], "Leo has it this period");
+    // The All view lists it under whoever has it, with who's next
+    await p.S('[data-action="chores-mode"][data-mode="all"]').click(); await wait(p, 300);
+    check((await text(p.S('.allchores .ctoggle:has-text("Dishes") small'))).join(" ").includes("turns every week, then Ava"), "All view: turns every week, then Ava");
+    await p.S('[data-action="chores-mode"][data-mode="day"]').click(); await wait(p, 300);
+    // Scores: Sam's week so far has Dishes (7 days, none done) plus his 3 daily chores
+    const score = async (name) => p.evaluate((n) => { const c = [...el.shadowRoot.querySelectorAll(".chores .ccol")].find((x) => x.querySelector(".cname").textContent === n); const s = c.querySelector(".cstars span"); return s ? [s.textContent, s.className] : null; }, name);
+    await p.evaluate(() => { const c = D.chores.find((x) => x.id === "rot"); c.completions = ["2026-10-11", "2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16"]; push(); }); await wait(p, 500);
+    // Sam: Dishes 6 of 7 so far + 3 chores × 7 days none done = 6 of 28 → 21%
+    eq(await score("Sam"), ["21% this week", "hlbad"], "red below 80");
+    await p.evaluate(() => { D.settings.score_red = 20; D.settings.score_yellow = 25; push(); }); await wait(p, 500);
+    eq(await score("Sam"), ["21% this week", "hlwarn"], "yellow once the marks move");
+    await p.evaluate(() => { D.settings.score_yellow = 21; push(); }); await wait(p, 500);
+    eq(await score("Sam"), ["21% this week", "hlgood"], "green at the yellow mark");
+    await p.evaluate(() => { D.settings.score_period = "month"; push(); }); await wait(p, 600);
+    eq((await score("Sam"))[0].endsWith("this month"), true, "scores count over the month when set so");
+    await p.S('[data-action="chores-mode"][data-mode="progress"]').click(); await wait(p, 400);
+    eq((await text(p.S(".progress .prow").first().locator(".pbar small"))), ["July", "August", "September", "This month"], "Progress: the last 4 months");
+    check((await p.S(".pbar.hlgood, .pbar.hlwarn, .pbar.hlbad").count()) > 0, "Progress bars are coloured");
+    await p.S('[data-action="chores-mode"][data-mode="day"]').click(); await wait(p, 300);
+    await p.tab("settings");
+    eq(await p.S('[data-key="score_period"]').inputValue(), "month", "Setup shows the period");
+    eq(await p.S('[data-key="score_yellow"]').inputValue(), "21", "and the marks");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // 📋 All on the Chores tab: every chore each kid has, once, with when it repeats.
   async chores_all_view(browser, base) {
     const p = await open(browser, base, { width: 1300, height: 912 });

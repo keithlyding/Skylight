@@ -158,6 +158,12 @@ def clean_chores(chores: list[Any]) -> list[dict[str, Any]]:
             c["icon"] = safe_token(c["icon"])
         if "kind" in c and c["kind"] not in CHORE_KINDS:
             c.pop("kind")  # unknown kind: a plain chore
+        if "rotate" in c:
+            rot = chores.clean_rotate(c["rotate"])
+            if rot:
+                c["rotate"] = rot
+            else:
+                c.pop("rotate")
         out.append(c)
     return out
 
@@ -458,6 +464,16 @@ class SkylightStore:
                 lst["items"] = open_items + done_items
                 self._changed()
             return target
+
+    async def async_give_chore(self, chore_id: str, member_id: str, today: date) -> None:
+        async with self._lock:
+            chore = next((c for c in self.data["chores"] if c["id"] == chore_id), None)
+            if chore is None:
+                raise KeyError(chore_id)
+            if member_id not in {m.get("id") for m in self.data.get("members", [])}:
+                raise KeyError(member_id)
+            chores.give(chore, member_id, today, week_start=int(self.data["settings"].get("week_start") or 0))
+            self._changed()
 
     async def async_toggle_chore(self, chore_id: str, on: date, by: str | None = None) -> bool:
         async with self._lock:
