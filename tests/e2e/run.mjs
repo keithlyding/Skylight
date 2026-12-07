@@ -118,7 +118,7 @@ const SCENARIOS = {
     const p = await open(browser, base, { width: w, height: 780, ctx: { isMobile: true, hasTouch: true } });
     const wide = () => p.evaluate((w) => {
       const scroller = (e) => { for (let x = e.parentElement; x; x = x.parentElement) { if (/(auto|scroll)/.test(getComputedStyle(x).overflowX) && x.clientWidth < w - 2) return true; } return false; };
-      return [...el.shadowRoot.querySelectorAll(".app *, #dialog *")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > w + 1 || b.left < -1) && !scroller(e); })
+      return [...el.shadowRoot.querySelectorAll(".app *, #dialog *")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > w + 1 || b.left < -1) && !scroller(e) && !e.closest(".festive"); }) // (the garland corners hang past the edge on purpose, clipped)
         .slice(0, 3).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join(".")} "${(e.textContent || "").trim().slice(0, 30)}"`);
     }, w);
     for (const t of ["home", "weather", "calendar", "chores", "meals", "lists", "settings"]) {
