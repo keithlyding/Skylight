@@ -3,7 +3,7 @@
 DOMAIN = "skylight"  # internal id; kept so existing installs, data and entity ids carry on
 DEFAULT_APP_NAME = "Lyding Strike"
 APP_NAME_MAX = 40
-VERSION = "1.72.1"
+VERSION = "1.72.2"
 
 STORAGE_KEY = "skylight.data"
 STORAGE_VERSION = 1
@@ -73,7 +73,7 @@ DEFAULT_DATA = {
         "score_period": "week",
         "score_yellow": 90,
         "score_red": 80,
-        "garlands": "sprig",  # Christmas corner pieces: sprig (drawn) / image (garland_image: /local/... in config/www) / off
+        "garlands": "off",  # Christmas corner pieces: off / image (garland_image: /local/... in config/www) / sprig (drawn)
         "garland_image": "",
         "clock_24h": False,
         "screensaver_minutes": 10,

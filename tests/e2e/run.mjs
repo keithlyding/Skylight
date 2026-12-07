@@ -1566,9 +1566,7 @@ const SCENARIOS = {
   // Christmas garlands in three corners from Dec 1 to Jan 6 (Seasonal accents on), behind everything: never over a word or a button.
   async festive_corners(browser, base) {
     let p = await open(browser, base, { width: 1536, height: 864, at: "2026-12-15T17:30:00", setup: () => { D.settings.seasonal = true; push(); } }); await wait(p, 300);
-    eq(await p.S(".festive .fc svg").count(), 3, "the built-in drawing unless chosen otherwise");
-    await p.evaluate(() => { D.settings.garlands = "off"; push(); }); await wait(p, 300);
-    eq(await p.S(".festive").count(), 0, "off when chosen");
+    eq(await p.S(".festive").count(), 0, "off unless chosen");
     await p.evaluate(() => { D.settings.garlands = "image"; D.settings.garland_image = "/local/garland.png"; push(); }); await wait(p, 300);
     eq(await p.evaluate(() => [...el.shadowRoot.querySelectorAll(".festive .fc img")].map((i) => i.getAttribute("src"))), ["/local/garland.png", "/local/garland.png", "/local/garland.png"], "my own picture in three corners");
     await p.evaluate(() => { D.settings.garland_image = "javascript:alert(1)"; push(); }); await wait(p, 300);
