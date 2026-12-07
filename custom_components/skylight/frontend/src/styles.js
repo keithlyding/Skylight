@@ -354,6 +354,8 @@ header { display:flex; align-items:center; gap:16px; padding:max(14px, env(safe-
 .settings { display:flex; flex-direction:column; gap:16px; max-width:900px; }
 .sgroup { display:contents; } .sgroup[hidden] { display:none; }
 .setuptabs { position:sticky; top:0; z-index:5; } .setuptabs button { padding:8px 12px; }
+.setupfind input { width:100%; box-sizing:border-box; font-size:16px; } .setupfind .hint { margin:4px 0 0; }
+.findhide { display:none !important; }
 .card { background:var(--card); border-radius:var(--radius); padding:16px 20px; }
 .card h2 { margin:0 0 10px; }
 .mrow2 { display:flex; align-items:center; gap:12px; padding:8px 0; border-bottom:1px solid var(--line); }
@@ -363,6 +365,7 @@ header { display:flex; align-items:center; gap:16px; padding:max(14px, env(safe-
 label { display:flex; flex-direction:column; gap:4px; font-weight:700; font-size:14px; margin:8px 0; flex:1; }
 label.inline { flex-direction:row; align-items:center; justify-content:space-between; gap:12px; }
 label.inline select, label.inline input:not([type=checkbox]) { width:auto; min-width:160px; }
+label.inline > input[type=checkbox] { margin-left:auto; flex:none; } /* the tick sits at the right like every other control, even when the text wraps */
 label.check { flex-direction:row; align-items:center; gap:10px; font-weight:600; margin:4px 0; flex:0 0 auto; width:fit-content; max-width:100%; } /* only the box and its text are tappable, not the whole row */
 label.check input { width:22px; height:22px; }
 .label { font-weight:700; font-size:14px; margin:12px 0 6px; }
