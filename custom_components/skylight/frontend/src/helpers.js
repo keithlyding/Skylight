@@ -1,7 +1,7 @@
 /* Skylight panel: constants and helpers shared by every part of the panel (no DOM). */
 
 export const DEFAULT_APP_NAME = "Lyding Strike";
-export const PANEL_VERSION = "1.71.1";
+export const PANEL_VERSION = "1.72.0";
 // Profile colors: each column is a color family, rows go light -> dark.
 export const MEMBER_COLORS = [
   // light
@@ -271,6 +271,43 @@ export const seasonFor = (d) => {
   if (md >= 621 && md <= 921) return { key: "summer", emoji: "☀️", accent: "#f39c12" };
   if (md >= 922 && md <= 1220) return { key: "fall", emoji: "🍂", accent: "#c0632b" };
   return { key: "winter", emoji: "❄️", accent: "#3b82c4" };
+};
+
+// Christmas garlands in the corners of the screen, Dec 1 to Jan 6 (with Seasonal accents on).
+export const isGarlandTime = (d) => { const md = (d.getMonth() + 1) * 100 + d.getDate(); return md >= 1201 || md <= 106; };
+// A pine sprig for a corner, drawn here (no picture files): three branches fanning out from the corner with
+// needles along them, berries, little lights and a red bow. Mirrored by CSS for the other corners.
+let garlandCache = "";
+export const garlandSvg = () => {
+  if (garlandCache) return garlandCache;
+  let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647; // the same sprig every time
+  const n = [], lights = [];
+  const branch = (x0, y0, cx, cy, x1, y1, count) => {
+    const pt = (t) => [(1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1];
+    n.push(`<path d="M${x0} ${y0} Q${cx} ${cy} ${x1} ${y1}" stroke="#5a3b1e" stroke-width="3.5" fill="none" stroke-linecap="round"/>`);
+    for (let i = 0; i < count; i++) {
+      const t = 0.04 + 0.92 * (i / count), [x, y] = pt(t), [x2, y2] = pt(Math.min(1, t + 0.02)), ang = Math.atan2(y2 - y, x2 - x);
+      for (const side of [-1, 1]) {
+        const a = ang + side * (0.95 + rnd() * 0.6), len = (13 + rnd() * 13) * (1 - t * 0.35);
+        const col = ["#175c2c", "#1f7a3a", "#2c9448", "#3aa857", "#14512a"][Math.floor(rnd() * 5)];
+        n.push(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + Math.cos(a) * len).toFixed(1)}" y2="${(y + Math.sin(a) * len).toFixed(1)}" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`);
+      }
+      if (i % 6 === 3) lights.push([x, y]);
+    }
+  };
+  branch(14, 14, 130, 4, 262, 44, 36);
+  branch(14, 14, 4, 130, 44, 262, 36);
+  branch(16, 16, 70, 70, 190, 186, 30);
+  const deco = lights.map(([x, y], i) => (i % 3 === 0
+    ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#ffd166" fill-opacity=".28"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="${["#fff3b0", "#ff6b6b", "#7fd7ff"][(i / 3) % 3 | 0]}"/>`
+    : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#c62828"/><circle cx="${(x - 1.3).toFixed(1)}" cy="${(y - 1.3).toFixed(1)}" r="1.3" fill="#ff8a80"/>`)).join("");
+  const bow = `<g transform="translate(30 30)">
+    <path d="M0 0 C-30 -26 -46 2 -22 14 C-12 19 -4 10 0 0 Z" fill="#c62828"/><path d="M0 0 C26 -30 46 -2 22 14 C12 19 4 10 0 0 Z" fill="#c62828"/>
+    <path d="M0 0 C-24 -18 -36 2 -20 10 C-12 13 -5 7 0 0 Z" fill="#e53935" opacity=".8"/><path d="M0 0 C20 -22 36 -2 20 10 C12 13 5 7 0 0 Z" fill="#e53935" opacity=".8"/>
+    <path d="M0 2 C-6 20 -14 34 -22 44 L-10 44 C-6 30 -2 18 0 2 Z" fill="#b71c1c"/><path d="M0 2 C6 20 14 34 22 44 L10 44 C6 30 2 18 0 2 Z" fill="#b71c1c"/>
+    <circle r="6" fill="#d32f2f"/><circle cx="-1.5" cy="-1.5" r="2" fill="#ff8a80"/></g>`;
+  garlandCache = `<svg viewBox="0 0 270 270" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${n.join("")}${deco}${bow}</svg>`;
+  return garlandCache;
 };
 
 // Night hours: same rules as nightmode.py on the server (kept in step by tests).

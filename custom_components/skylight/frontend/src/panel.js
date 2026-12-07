@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.71.1";
-import { STYLES } from "./styles.js?v=1.71.1";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.71.1";
-import { CalendarView } from "./calendar.js?v=1.71.1";
-import { WeatherView } from "./weather.js?v=1.71.1";
-import { HomeView } from "./home.js?v=1.71.1";
-import { ChoresView } from "./chores.js?v=1.71.1";
-import { MealsView } from "./meals.js?v=1.71.1";
-import { ListsView } from "./lists.js?v=1.71.1";
-import { PhotosView } from "./photos.js?v=1.71.1";
-import { SettingsView } from "./settings.js?v=1.71.1";
-import { PickersView } from "./pickers.js?v=1.71.1";
-import { keepAwake } from "./wake.js?v=1.71.1";
-import { MlbView } from "./mlb.js?v=1.71.1";
-import { TravelView } from "./travel.js?v=1.71.1";
-import { NotesView } from "./notes.js?v=1.71.1";
-import { VerseView } from "./verses.js?v=1.71.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg } from "./helpers.js?v=1.72.0";
+import { STYLES } from "./styles.js?v=1.72.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.72.0";
+import { CalendarView } from "./calendar.js?v=1.72.0";
+import { WeatherView } from "./weather.js?v=1.72.0";
+import { HomeView } from "./home.js?v=1.72.0";
+import { ChoresView } from "./chores.js?v=1.72.0";
+import { MealsView } from "./meals.js?v=1.72.0";
+import { ListsView } from "./lists.js?v=1.72.0";
+import { PhotosView } from "./photos.js?v=1.72.0";
+import { SettingsView } from "./settings.js?v=1.72.0";
+import { PickersView } from "./pickers.js?v=1.72.0";
+import { keepAwake } from "./wake.js?v=1.72.0";
+import { MlbView } from "./mlb.js?v=1.72.0";
+import { TravelView } from "./travel.js?v=1.72.0";
+import { NotesView } from "./notes.js?v=1.72.0";
+import { VerseView } from "./verses.js?v=1.72.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss"]);
@@ -1607,6 +1607,7 @@ export class SkylightPanel extends HTMLElement {
     clearTimeout(this._dropTimer);
     const itemTops = tab === "lists" ? this._snapshotItems() : null;
     this.$app.innerHTML = this._touchNumbers(`
+      ${this.festiveHtml()}
       <nav class="rail">
         <div class="logo" title="${this.appName}">⚡</div>
         ${TABS.map(([id, label, icon]) => `<button class="tab ${tab === id ? "active" : ""}" data-action="tab" data-tab="${id}"><ha-icon icon="${icon}"></ha-icon><span>${label}${id === "settings" && this.pinSet ? ` <i class="lockmark" title="${this.unlocked ? "Unlocked" : "Locked"}">${this.unlocked ? "🔓" : "🔒"}</i>` : ""}</span></button>`).join("")}
@@ -1656,6 +1657,14 @@ export class SkylightPanel extends HTMLElement {
     this._tickClock();
   }
 
+  // Garlands in the corners at Christmas, behind everything: they show in the margins and between the cards and
+  // never sit over a word or a button.
+  festiveHtml() {
+    if (!this.settings.seasonal || !isGarlandTime(new Date())) return "";
+    const g = garlandSvg();
+    // (no top-left sprig: that corner is the clock and the verse, which must stay easy to read)
+    return `<div class="festive" aria-hidden="true"><div class="fc tr">${g}</div><div class="fc bl">${g}</div><div class="fc br">${g}</div></div>`;
+  }
   renderHeader() {
     const w = this.wxState();
     const temp = Number(w?.attributes?.temperature);

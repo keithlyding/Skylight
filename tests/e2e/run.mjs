@@ -1563,6 +1563,28 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  // Christmas garlands in three corners from Dec 1 to Jan 6 (Seasonal accents on), behind everything: never over a word or a button.
+  async festive_corners(browser, base) {
+    let p = await open(browser, base, { width: 1536, height: 864, at: "2026-12-15T17:30:00", setup: () => { D.settings.seasonal = true; push(); } }); await wait(p, 300);
+    eq(await p.evaluate(() => [...el.shadowRoot.querySelectorAll(".festive .fc")].map((c) => c.className.replace("fc ", ""))), ["tr", "bl", "br"], "three corners at Christmas; not the clock's");
+    eq(await p.evaluate(() => getComputedStyle(el.shadowRoot.querySelector(".festive")).pointerEvents), "none", "taps go straight through");
+    await p.tab("chores");
+    const under = await p.evaluate(() => { // the bottom-right corner, where the garland is: what a finger would hit
+      const e = el.shadowRoot.elementFromPoint(1500, 840); return e ? !!e.closest(".festive") : null; });
+    eq(under, false, "a finger on the garland lands on the page under it");
+    const covered = await p.evaluate(() => { // the garland never sits over a card: the card is on top
+      const card = el.shadowRoot.querySelector(".chores .ccol:last-child"); const r = card.getBoundingClientRect();
+      const e = el.shadowRoot.elementFromPoint(r.right - 10, r.bottom - 10); return e && (card.contains(e) ? "card" : e.className); });
+    eq(covered, "card", "cards are above the garland");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+    for (const [when, seasonal, want, why] of [["2027-01-03T12:00:00", true, 3, "still up on Jan 3"], ["2027-01-10T12:00:00", true, 0, "down after Jan 6"], ["2026-07-04T12:00:00", true, 0, "none in July"], ["2026-12-20T12:00:00", false, 0, "none with Seasonal accents off"]]) {
+      p = await open(browser, base, { width: 1536, height: 864, at: when, setup: seasonal ? () => { D.settings.seasonal = true; push(); } : () => { D.settings.seasonal = false; push(); } }); await wait(p, 300);
+      eq(await p.S(".festive .fc").count(), want, why);
+      await p.context().close();
+    }
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);
