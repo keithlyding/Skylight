@@ -1,7 +1,7 @@
 /* Skylight panel: constants and helpers shared by every part of the panel (no DOM). */
 
 export const DEFAULT_APP_NAME = "Lyding Strike";
-export const PANEL_VERSION = "1.72.0";
+export const PANEL_VERSION = "1.72.1";
 // Profile colors: each column is a color family, rows go light -> dark.
 export const MEMBER_COLORS = [
   // light
@@ -280,33 +280,58 @@ export const isGarlandTime = (d) => { const md = (d.getMonth() + 1) * 100 + d.ge
 let garlandCache = "";
 export const garlandSvg = () => {
   if (garlandCache) return garlandCache;
-  let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647; // the same sprig every time
-  const n = [], lights = [];
-  const branch = (x0, y0, cx, cy, x1, y1, count) => {
-    const pt = (t) => [(1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1];
-    n.push(`<path d="M${x0} ${y0} Q${cx} ${cy} ${x1} ${y1}" stroke="#5a3b1e" stroke-width="3.5" fill="none" stroke-linecap="round"/>`);
+  let r = 23; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647; // the same sprig every time
+  const f = (v) => String(Math.round(v)); // whole pixels: the drawing is big enough as it is
+  const layers = [[], [], [], [], [], []], deco = [];
+  const GREENS = ["#0b3f1d", "#115a28", "#187436", "#218f45", "#2fa655", "#52bd68"];
+  // A twig from (x0,y0) toward angle `ang` for `len`, bending by `bend`; needle fans (little filled wedges)
+  // along both sides, dark ones under light ones, so the foliage looks full. Side twigs sprout from it.
+  const twig = (x0, y0, ang, len, bend, scale, depth) => {
+    const cx = x0 + Math.cos(ang) * len * 0.5 + Math.cos(ang + Math.PI / 2) * bend, cy = y0 + Math.sin(ang) * len * 0.5 + Math.sin(ang + Math.PI / 2) * bend;
+    const x1 = x0 + Math.cos(ang) * len, y1 = y0 + Math.sin(ang) * len;
+    const pt = (t) => [(1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1];
+    layers[0].push(`<path d="M${f(x0)} ${f(y0)} Q${f(cx)} ${f(cy)} ${f(x1)} ${f(y1)}" stroke="#3e2410" stroke-width="${f(4 * scale)}" fill="none" stroke-linecap="round"/>`);
+    const count = Math.round(len / 6.2);
     for (let i = 0; i < count; i++) {
-      const t = 0.04 + 0.92 * (i / count), [x, y] = pt(t), [x2, y2] = pt(Math.min(1, t + 0.02)), ang = Math.atan2(y2 - y, x2 - x);
+      const t = 0.03 + 0.95 * (i / count), [x, y] = pt(t), [x2, y2] = pt(Math.min(1, t + 0.02)), a0 = Math.atan2(y2 - y, x2 - x);
+      const size = (1 - t * 0.4) * scale;
       for (const side of [-1, 1]) {
-        const a = ang + side * (0.95 + rnd() * 0.6), len = (13 + rnd() * 13) * (1 - t * 0.35);
-        const col = ["#175c2c", "#1f7a3a", "#2c9448", "#3aa857", "#14512a"][Math.floor(rnd() * 5)];
-        n.push(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x + Math.cos(a) * len).toFixed(1)}" y2="${(y + Math.sin(a) * len).toFixed(1)}" stroke="${col}" stroke-width="2.3" stroke-linecap="round"/>`);
+        const base = a0 + side * (0.6 + rnd() * 0.5);
+        for (let k = 0; k < 5; k++) {
+          const a = base + (k - 2) * 0.2 + (rnd() - 0.5) * 0.12, nl = (17 + rnd() * 13) * size, w = 3 * size;
+          const tx = x + Math.cos(a) * nl, ty = y + Math.sin(a) * nl, px = -Math.sin(a) * w, py = Math.cos(a) * w;
+          const shade = Math.max(0, Math.min(5, k + (rnd() < 0.4 ? 1 : 0) - (side < 0 ? 1 : 0)));
+          layers[shade].push(`<polygon points="${f(x + px)},${f(y + py)} ${f(x - px)},${f(y - py)} ${f(tx)},${f(ty)}" fill="${GREENS[shade]}"/>`);
+        }
       }
-      if (i % 6 === 3) lights.push([x, y]);
+      if (depth < 1 && i > 3 && i % 7 === 0 && t < 0.8) twig(x, y, a0 + (rnd() < 0.5 ? -0.9 : 0.9), len * (0.3 + rnd() * 0.2), (rnd() - 0.5) * 20, scale * 0.75, depth + 1);
+      if (i % 6 === 3 && t > 0.12) deco.push([x, y, t]);
     }
   };
-  branch(14, 14, 130, 4, 262, 44, 36);
-  branch(14, 14, 4, 130, 44, 262, 36);
-  branch(16, 16, 70, 70, 190, 186, 30);
-  const deco = lights.map(([x, y], i) => (i % 3 === 0
-    ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#ffd166" fill-opacity=".28"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="${["#fff3b0", "#ff6b6b", "#7fd7ff"][(i / 3) % 3 | 0]}"/>`
-    : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#c62828"/><circle cx="${(x - 1.3).toFixed(1)}" cy="${(y - 1.3).toFixed(1)}" r="1.3" fill="#ff8a80"/>`)).join("");
-  const bow = `<g transform="translate(30 30)">
-    <path d="M0 0 C-30 -26 -46 2 -22 14 C-12 19 -4 10 0 0 Z" fill="#c62828"/><path d="M0 0 C26 -30 46 -2 22 14 C12 19 4 10 0 0 Z" fill="#c62828"/>
-    <path d="M0 0 C-24 -18 -36 2 -20 10 C-12 13 -5 7 0 0 Z" fill="#e53935" opacity=".8"/><path d="M0 0 C20 -22 36 -2 20 10 C12 13 5 7 0 0 Z" fill="#e53935" opacity=".8"/>
-    <path d="M0 2 C-6 20 -14 34 -22 44 L-10 44 C-6 30 -2 18 0 2 Z" fill="#b71c1c"/><path d="M0 2 C6 20 14 34 22 44 L10 44 C6 30 2 18 0 2 Z" fill="#b71c1c"/>
-    <circle r="6" fill="#d32f2f"/><circle cx="-1.5" cy="-1.5" r="2" fill="#ff8a80"/></g>`;
-  garlandCache = `<svg viewBox="0 0 270 270" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${n.join("")}${deco}${bow}</svg>`;
+  // a fan of branches out of the corner, long ones along the edges, shorter ones across the middle
+  const spec = [[0.08, 278, -14], [0.24, 236, 12], [0.4, 198, -10], [0.56, 206, 10], [0.72, 232, -12], [0.9, 280, 14], [0.02, 170, 8], [1.0, 160, -8]];
+  spec.forEach(([frac, len, bend]) => twig(22, 22, frac * Math.PI / 2, len, bend, 1, 0));
+  const glow = [];
+  deco.forEach(([x, y, t], i) => {
+    const kind = i % 5;
+    if (kind === 0) glow.push(`<circle cx="${f(x)}" cy="${f(y)}" r="12" fill="url(#gl)"/><circle cx="${f(x)}" cy="${f(y)}" r="3.6" fill="#fff6c8"/><circle cx="${f(x)}" cy="${f(y)}" r="1.6" fill="#fff"/>`);
+    else if (kind === 2) glow.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(8 - t * 2.5)}" fill="url(#bb${["r", "g", "b"][(i / 5 | 0) % 3]})"/><circle cx="${f(x - 2.2)}" cy="${f(y - 2.4)}" r="2" fill="#fff" fill-opacity=".85"/>`);
+    else if (kind === 4) glow.push(`<circle cx="${f(x)}" cy="${f(y)}" r="3.6" fill="#c62828"/><circle cx="${f(x + 4.6)}" cy="${f(y + 2.4)}" r="3.2" fill="#b71c1c"/><circle cx="${f(x - 1.2)}" cy="${f(y - 1.2)}" r="1.2" fill="#ff9a9a"/>`);
+  });
+  const bow = `<g transform="translate(48 48) scale(1.15)">
+    <path d="M0 4 C-8 24 -16 40 -30 54 L-14 56 C-8 40 -3 24 0 4 Z" fill="url(#rb)"/><path d="M0 4 C8 24 16 40 30 54 L14 56 C8 40 3 24 0 4 Z" fill="url(#rb)"/>
+    <path d="M-30 54 L-22 44 L-14 56 Z" fill="#8e1515"/><path d="M30 54 L22 44 L14 56 Z" fill="#8e1515"/>
+    <path d="M0 0 C-34 -30 -56 2 -28 18 C-14 25 -4 12 0 0 Z" fill="url(#rb)"/><path d="M0 0 C34 -30 56 2 28 18 C14 25 4 12 0 0 Z" fill="url(#rb)"/>
+    <path d="M0 0 C-26 -20 -42 0 -24 12 C-14 18 -5 9 0 0 Z" fill="#ef5350" opacity=".5"/><path d="M0 0 C26 -20 42 0 24 12 C14 18 5 9 0 0 Z" fill="#ef5350" opacity=".4"/>
+    <ellipse rx="7.5" ry="6.5" fill="url(#rb)"/><ellipse cx="-2" cy="-2" rx="2.6" ry="2" fill="#ffb3b3" opacity=".8"/></g>`;
+  const defs = `<defs>
+    <radialGradient id="rb" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="#ff6b5e"/><stop offset=".55" stop-color="#d32f2f"/><stop offset="1" stop-color="#8e1515"/></radialGradient>
+    <radialGradient id="bbr" cx=".35" cy=".3"><stop offset="0" stop-color="#ff8a80"/><stop offset=".6" stop-color="#d32f2f"/><stop offset="1" stop-color="#7f0f0f"/></radialGradient>
+    <radialGradient id="bbg" cx=".35" cy=".3"><stop offset="0" stop-color="#fff2b0"/><stop offset=".6" stop-color="#e6b422"/><stop offset="1" stop-color="#8a6508"/></radialGradient>
+    <radialGradient id="bbb" cx=".35" cy=".3"><stop offset="0" stop-color="#bfe5ff"/><stop offset=".6" stop-color="#2d8fd6"/><stop offset="1" stop-color="#114a78"/></radialGradient>
+    <radialGradient id="gl"><stop offset="0" stop-color="#ffe9a0" stop-opacity=".9"/><stop offset="1" stop-color="#ffe9a0" stop-opacity="0"/></radialGradient>
+  </defs>`;
+  garlandCache = `<svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${defs}${layers.map((l) => l.join("")).join("")}${glow.join("")}${bow}</svg>`;
   return garlandCache;
 };
 

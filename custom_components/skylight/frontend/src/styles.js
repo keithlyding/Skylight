@@ -34,7 +34,7 @@ input, select, textarea { font:inherit; color:var(--ink); background:var(--bg); 
 .app > .rail, .app > main { position:relative; z-index:1; } /* (above the garlands) */
 .festive { position:absolute; inset:0; pointer-events:none; z-index:0; overflow:hidden; }
 .festive .fc { position:absolute; width:min(250px, 24vw); height:min(250px, 24vw); }
-.festive .fc svg { width:100%; height:100%; display:block; }
+.festive .fc svg, .festive .fc img { width:100%; height:100%; display:block; object-fit:contain; object-position:left top; }
 .festive .tr { right:-34px; top:-34px; width:min(190px, 20vw); height:min(190px, 20vw); transform:scaleX(-1); } /* smaller and tucked away: the weather sits near it */
 .festive .bl { left:-6px; bottom:-6px; transform:scaleY(-1); } .festive .br { right:-6px; bottom:-6px; transform:scale(-1); }
 .festive ~ main header .weather b, .festive ~ main header .weather { text-shadow:0 0 6px var(--bg), 0 0 10px var(--bg); } /* readable over needle tips */
