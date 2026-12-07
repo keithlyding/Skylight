@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS } from "./helpers.js?v=1.72.2";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.72.2";
-import { MLB_TEAMS } from "./mlb.js?v=1.72.2";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.73.0";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.73.0";
+import { MLB_TEAMS } from "./mlb.js?v=1.73.0";
 
 export class SettingsView {
 
@@ -116,9 +116,15 @@ export class SettingsView {
       <label class="inline">Theme <select data-change="setting" data-key="theme">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${(s.theme || "warm") === k ? "selected" : ""}>${t.label}</option>`).join("")}</select></label>
       <label class="inline">Seasonal accents ${s.seasonal ? seasonFor(new Date()).emoji : ""} <input type="checkbox" ${s.seasonal ? "checked" : ""} data-change="setting" data-key="seasonal"></label>
       <p class="hint">Changes the accent color and adds a small emoji by the clock for spring, summer, July 4th, fall, Halloween, Thanksgiving week, Christmas and winter.</p>
-      <label class="inline">Christmas garlands in the corners (Dec 1 – Jan 6) <select data-change="setting" data-key="garlands">${[["off", "Off"], ["image", "My own picture"], ["sprig", "Built-in drawing"]].map(([v, l]) => `<option value="${v}" ${(s.garlands || "off") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      ${(s.garlands || "off") === "image" ? `<label class="inline">Picture <input type="text" value="${esc(s.garland_image || "")}" placeholder="/local/garland.png" data-change="setting" data-key="garland_image"></label>
-      <p class="hint">A PNG with a transparent background, drawn for the <b>top-left</b> corner (the other corners are mirrored from it). Put it in Home Assistant's <b>config/www</b> folder, e.g. <b>www/garland.png</b>, and enter <b>/local/garland.png</b>. It sits behind everything, in three corners; the clock's corner stays clear.</p>` : ""}
+      ${(() => {
+        const mode = s.garlands || "image", img = s.garland_image || GARLAND_PICTURES[0][0];
+        const builtIn = GARLAND_PICTURES.some(([u]) => u === img);
+        const cur = mode === "image" ? (builtIn ? img : "custom") : mode;
+        return `<label class="inline">Christmas garlands in the corners (Dec 1 – Jan 6) <select data-change="garland-pick">${[["off", "Off"], ...GARLAND_PICTURES, ["custom", "My own picture…"], ["sprig", "Built-in drawing"]].map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${cur !== "off" && cur !== "sprig" ? `<div class="garlandprev"><img src="${esc(cur === "custom" ? s.garland_image || "" : img)}" alt=""></div>` : ""}
+      ${cur === "custom" ? `<label class="inline">Picture <input type="text" value="${esc(s.garland_image || "")}" placeholder="/local/garland.png" data-change="setting" data-key="garland_image"></label>
+      <p class="hint">A PNG with a transparent background, drawn for the <b>top-left</b> corner (the other corners are mirrored from it). Put it in Home Assistant's <b>config/www</b> folder, e.g. <b>www/garland.png</b>, and enter <b>/local/garland.png</b>. It sits behind everything, in three corners; the clock's corner stays clear.</p>` : ""}`;
+      })()}
       <label class="inline">This screen <select data-change="screen-scheme">${[["follow", "Follow this device's light/dark"], ["light", "Always light"], ["dark", "Always dark"], ["night", "Dark at night"]].map(([v, l]) => `<option value="${v}" ${mine === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       ${s.night_dim ? `<label class="inline">Dim this screen at night <select data-change="screen-dim"><option value="1" ${this.screenDims ? "selected" : ""}>Yes (wall display)</option><option value="0" ${this.screenDims ? "" : "selected"}>No (keep this device's own brightness)</option></select></label>` : ""}
       <label class="inline">On-screen keyboard (kiosk) <select data-change="kb-entity"><option value="">None</option>${kbs.map((e) => `<option value="${e}" ${e === this.kbEntity ? "selected" : ""}>${esc(this.entityName(e))}</option>`).join("")}</select>

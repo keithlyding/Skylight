@@ -38,6 +38,7 @@ input, select, textarea { font:inherit; color:var(--ink); background:var(--bg); 
 .festive .tr { right:-34px; top:-34px; width:min(190px, 20vw); height:min(190px, 20vw); transform:scaleX(-1); } /* smaller and tucked away: the weather sits near it */
 .festive .bl { left:-6px; bottom:-6px; transform:scaleY(-1); } .festive .br { right:-6px; bottom:-6px; transform:scale(-1); }
 .festive ~ main header .weather b, .festive ~ main header .weather { text-shadow:0 0 6px var(--bg), 0 0 10px var(--bg); } /* readable over needle tips */
+.festive.img .fc { width:min(330px, 30vw); height:min(330px, 30vw); } .festive.img .tr { width:min(230px, 22vw); height:min(230px, 22vw); right:-20px; top:-20px; } /* a picture is airier than the drawing: a bit bigger */
 .rail { width:calc(clamp(92px, 10vh, 140px) + env(safe-area-inset-left)); flex:none; display:flex; flex-direction:column; align-items:center; gap:6px;
   padding:max(14px, env(safe-area-inset-top)) 6px max(14px, env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left)); background:var(--card); border-right:1px solid var(--line); overflow-y:auto; }
 .logo { font-size:30px; color:#ff9f43; margin-bottom:8px; }
@@ -571,6 +572,7 @@ label.check input { width:22px; height:22px; }
 #dim { position:fixed; inset:0; background:#000; pointer-events:none; z-index:950; display:none; }
 .kbhide { position:fixed; right:14px; bottom:14px; z-index:800; display:flex; align-items:center; gap:4px; padding:10px 16px; border-radius:999px; font-size:24px; line-height:1; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:0 4px 16px rgba(0,0,0,.25); }
 .kbhide small { font-size:18px; }
+.garlandprev { margin:-4px 0 8px; } .garlandprev img { width:120px; height:120px; object-fit:contain; object-position:left top; background:var(--bg); border-radius:10px; padding:6px; }
 #dim.on { display:block; }
 .season { margin-left:6px; font-size:20px; }
 .dateline { display:flex; align-items:center; gap:4px; }

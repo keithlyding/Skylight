@@ -17,11 +17,11 @@ const FRONTEND = path.resolve(HERE, "../../custom_components/skylight/frontend")
 
 function serve() {
   const srv = http.createServer((req, res) => {
-    const url = req.url.split("?")[0];
+    const url = req.url.split("?")[0].replace(/^\/skylight_static\//, "/"); // (the panel's files, as Home Assistant serves them)
     const file = url === "/" ? path.join(HERE, "fake_ha.html") : url.startsWith("/e2e/") ? path.join(HERE, path.basename(url)) : path.join(FRONTEND, path.normalize(url).replace(/^(\.\.[/\\])+/, ""));
     if (!file.startsWith(HERE) && !file.startsWith(FRONTEND)) { res.writeHead(403); return res.end(); }
     if (!fs.existsSync(file)) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { "content-type": /\.m?js$/.test(file) ? "text/javascript" : "text/html" });
+    res.writeHead(200, { "content-type": /\.m?js$/.test(file) ? "text/javascript" : /\.png$/.test(file) ? "image/png" : "text/html" });
     res.end(fs.readFileSync(file));
   });
   return new Promise((ok) => srv.listen(0, () => ok(srv)));
@@ -1566,7 +1566,10 @@ const SCENARIOS = {
   // Christmas garlands in three corners from Dec 1 to Jan 6 (Seasonal accents on), behind everything: never over a word or a button.
   async festive_corners(browser, base) {
     let p = await open(browser, base, { width: 1536, height: 864, at: "2026-12-15T17:30:00", setup: () => { D.settings.seasonal = true; push(); } }); await wait(p, 300);
-    eq(await p.S(".festive").count(), 0, "off unless chosen");
+    eq(await p.evaluate(() => [...el.shadowRoot.querySelectorAll(".festive .fc img")].map((i) => i.getAttribute("src"))), Array(3).fill("/skylight_static/img/garland-1.png"), "the bundled holly corner unless chosen otherwise");
+    check(await p.evaluate(() => { const i = el.shadowRoot.querySelector(".festive .fc img"); return i.complete && i.naturalWidth > 100; }), "and the picture really loads");
+    await p.evaluate(() => { D.settings.garlands = "off"; push(); }); await wait(p, 300);
+    eq(await p.S(".festive").count(), 0, "off when chosen");
     await p.evaluate(() => { D.settings.garlands = "image"; D.settings.garland_image = "/local/garland.png"; push(); }); await wait(p, 300);
     eq(await p.evaluate(() => [...el.shadowRoot.querySelectorAll(".festive .fc img")].map((i) => i.getAttribute("src"))), ["/local/garland.png", "/local/garland.png", "/local/garland.png"], "my own picture in three corners");
     await p.evaluate(() => { D.settings.garland_image = "javascript:alert(1)"; push(); }); await wait(p, 300);
@@ -1584,10 +1587,19 @@ const SCENARIOS = {
       const card = el.shadowRoot.querySelector(".chores .ccol:last-child"); const r = card.getBoundingClientRect();
       const e = el.shadowRoot.elementFromPoint(r.right - 10, r.bottom - 10); return e && (card.contains(e) ? "card" : e.className); });
     eq(covered, "card", "cards are above the garland");
+    // Setup: the list offers the bundled pictures with a preview, my own picture, the drawing, or off
+    await p.evaluate(() => { D.settings.garlands = "image"; D.settings.garland_image = "/skylight_static/img/garland-2.png"; push(); }); await wait(p, 300);
+    await p.tab("settings"); await p.S('[data-action="setup-tab"][data-tab="screens"]').click(); await wait(p, 300);
+    eq(await p.S('select[data-change="garland-pick"]').inputValue(), "/skylight_static/img/garland-2.png", "the list shows the chosen bundled picture");
+    eq(await p.S(".garlandprev img").getAttribute("src"), "/skylight_static/img/garland-2.png", "with a preview");
+    await p.S('select[data-change="garland-pick"]').selectOption("custom"); await wait(p, 400);
+    eq(await p.evaluate(() => [D.settings.garlands, D.settings.garland_image]), ["image", ""], "my own picture: a blank box to fill in");
+    await p.S('select[data-change="garland-pick"]').selectOption("off"); await wait(p, 400);
+    eq(await p.evaluate(() => D.settings.garlands), "off", "off");
     eq(p.errors, [], "no page errors");
     await p.context().close();
     for (const [when, on, want, why] of [["2027-01-03T12:00:00", true, 3, "still up on Jan 3"], ["2027-01-10T12:00:00", true, 0, "down after Jan 6"], ["2026-07-04T12:00:00", true, 0, "none in July"], ["2026-12-20T12:00:00", false, 0, "none when off"]]) {
-      p = await open(browser, base, { width: 1536, height: 864, at: when, setup: on ? () => { D.settings.garlands = "sprig"; push(); } : () => { D.settings.garlands = "off"; push(); } }); await wait(p, 300);
+      p = await open(browser, base, { width: 1536, height: 864, at: when, setup: on ? () => {} : () => { D.settings.garlands = "off"; push(); } }); await wait(p, 300);
       eq(await p.S(".festive .fc").count(), want, why);
       await p.context().close();
     }

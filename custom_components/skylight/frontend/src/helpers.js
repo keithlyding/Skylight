@@ -1,7 +1,7 @@
 /* Skylight panel: constants and helpers shared by every part of the panel (no DOM). */
 
 export const DEFAULT_APP_NAME = "Lyding Strike";
-export const PANEL_VERSION = "1.72.2";
+export const PANEL_VERSION = "1.73.0";
 // Profile colors: each column is a color family, rows go light -> dark.
 export const MEMBER_COLORS = [
   // light
@@ -273,7 +273,9 @@ export const seasonFor = (d) => {
   return { key: "winter", emoji: "❄️", accent: "#3b82c4" };
 };
 
-// Christmas garlands in the corners of the screen, Dec 1 to Jan 6 (with Seasonal accents on).
+// Public-domain corner pictures bundled with the panel (frontend/img/ATTRIBUTION.md says where each is from).
+export const GARLAND_PICTURES = [["/skylight_static/img/garland-1.png", "Holly with berries (vintage)"], ["/skylight_static/img/garland-2.png", "Fir branch with cones"], ["/skylight_static/img/garland-4.png", "Spruce with a cone (botanical plate)"]];
+// Christmas garlands in the corners of the screen, Dec 1 to Jan 6.
 export const isGarlandTime = (d) => { const md = (d.getMonth() + 1) * 100 + d.getDate(); return md >= 1201 || md <= 106; };
 // A pine sprig for a corner, drawn here (no picture files): three branches fanning out from the corner with
 // needles along them, berries, little lights and a red bow. Mirrored by CSS for the other corners.
