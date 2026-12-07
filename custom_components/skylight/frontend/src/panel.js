@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.70.0";
-import { STYLES } from "./styles.js?v=1.70.0";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.70.0";
-import { CalendarView } from "./calendar.js?v=1.70.0";
-import { WeatherView } from "./weather.js?v=1.70.0";
-import { HomeView } from "./home.js?v=1.70.0";
-import { ChoresView } from "./chores.js?v=1.70.0";
-import { MealsView } from "./meals.js?v=1.70.0";
-import { ListsView } from "./lists.js?v=1.70.0";
-import { PhotosView } from "./photos.js?v=1.70.0";
-import { SettingsView } from "./settings.js?v=1.70.0";
-import { PickersView } from "./pickers.js?v=1.70.0";
-import { keepAwake } from "./wake.js?v=1.70.0";
-import { MlbView } from "./mlb.js?v=1.70.0";
-import { TravelView } from "./travel.js?v=1.70.0";
-import { NotesView } from "./notes.js?v=1.70.0";
-import { VerseView } from "./verses.js?v=1.70.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.70.1";
+import { STYLES } from "./styles.js?v=1.70.1";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.70.1";
+import { CalendarView } from "./calendar.js?v=1.70.1";
+import { WeatherView } from "./weather.js?v=1.70.1";
+import { HomeView } from "./home.js?v=1.70.1";
+import { ChoresView } from "./chores.js?v=1.70.1";
+import { MealsView } from "./meals.js?v=1.70.1";
+import { ListsView } from "./lists.js?v=1.70.1";
+import { PhotosView } from "./photos.js?v=1.70.1";
+import { SettingsView } from "./settings.js?v=1.70.1";
+import { PickersView } from "./pickers.js?v=1.70.1";
+import { keepAwake } from "./wake.js?v=1.70.1";
+import { MlbView } from "./mlb.js?v=1.70.1";
+import { TravelView } from "./travel.js?v=1.70.1";
+import { NotesView } from "./notes.js?v=1.70.1";
+import { VerseView } from "./verses.js?v=1.70.1";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss"]);
@@ -56,7 +56,13 @@ export class SkylightPanel extends HTMLElement {
   setConfig(config) { this.config = config || {}; }
   getCardSize() { return 12; }
 
-  connectedCallback() { diag("attached"); if (this._hass && !this._unsub) this._start(); }
+  connectedCallback() {
+    diag("attached");
+    // A sideways swipe near the edge must never be the browser's "go back" (Chromium's overscroll history
+    // navigation on touch screens): it took the whole panel away. Turning it off needs the root scroller.
+    for (const n of [document.documentElement, document.body]) if (n) { n.style.overscrollBehavior = "none"; n.style.overscrollBehaviorX = "none"; }
+    if (this._hass && !this._unsub) this._start();
+  }
   // Show a banner when Home Assistant can't be reached (after 10 s, so brief blips don't flash it),
   // and refresh everything once it's back. The data subscription itself resumes automatically.
   _watchConnection() {
@@ -375,8 +381,16 @@ export class SkylightPanel extends HTMLElement {
     // A redraw replaces the page's elements. One that lands between a finger going down and coming up kills
     // the tap (no click fires on a replaced element), so redraws wait for the finger to lift (1.5 s at most).
     this.shadowRoot.addEventListener("pointerdown", (e) => { if (e.isPrimary) this._fingerDown = Date.now(); }, { passive: true, capture: true });
+    // The screensaver goes away the moment a finger lands on it (not on the browser's click, which a drifting or
+    // long touch never produces), and that touch does nothing else: nothing underneath gets its click.
+    this.shadowRoot.addEventListener("pointerdown", (e) => {
+      if (!this.ui.saver || !e.target.closest?.(".saver")) return;
+      diag("tap", "saver-off");
+      this.stopSaver(); this._saverTap = true; this._suppressClickUntil = Date.now() + 2000; // (shortened once the finger lifts)
+    }, { passive: true, capture: true });
     for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => {
       this._fingerDown = 0;
+      if (this._saverTap) { this._saverTap = false; this._suppressClickUntil = Date.now() + 300; } // the touch that cleared the screensaver ends here
       if (this._renderWhenUp) { this._renderWhenUp = false; setTimeout(() => this.render(), 0); } // after this tap's click has run
     }, { capture: true });
     // Tick buttons (chores, list items, a reminder's OK) run on the finger lifting, not on the browser's click:
@@ -521,9 +535,9 @@ export class SkylightPanel extends HTMLElement {
     if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) { diag("click-suppressed", e.target.closest?.("[data-action]")?.dataset.action || e.target.tagName?.toLowerCase()); e.stopPropagation(); e.preventDefault(); return; }
     const el = e.target.closest("[data-action]");
     if (!el) return;
-    // A tick button already ran on the finger lifting (_tapEnd): this is that tap's own click. (Only tick buttons:
-    // anything else tapped in the meantime still gets its click.)
-    if (this._tapClickUntil && Date.now() < this._tapClickUntil && TAP_ACTIONS.has(el.dataset.action)) { e.stopPropagation(); e.preventDefault(); return; }
+    // A tick button already ran on the finger lifting (_tapEnd): this is that tap's own click, which may land on
+    // whatever is under the spot now (a pop-up's OK closes it, and the click would open the calendar cell below).
+    if (this._tapClickUntil && Date.now() < this._tapClickUntil) { e.stopPropagation(); e.preventDefault(); return; }
     if (el.classList.contains("backdrop") && e.target !== el) return;
     e.stopPropagation();
     this._run(el.dataset.action, el);
@@ -1434,8 +1448,13 @@ export class SkylightPanel extends HTMLElement {
     const now = Date.now();
     if (this._healAt && now - this._healAt < 600000) return;
     this._healAt = now; this._nofocus = 0;
-    let last = 0;
-    try { last = Number(sessionStorage.getItem("skylight.focusHeal") || 0); sessionStorage.setItem("skylight.focusHeal", String(now)); } catch (err) { /* no storage */ }
+    let last = 0, heals = [];
+    try { last = Number(sessionStorage.getItem("skylight.focusHeal") || 0); heals = JSON.parse(sessionStorage.getItem("skylight.focusHeals") || "[]"); } catch (err) { /* no storage */ }
+    // Reloading hasn't helped three times in six hours: the kiosk itself has lost the keyboard. Stop reloading
+    // the screen on every other tap (that looks like the app breaking); the Keyboard toggle still works.
+    heals = heals.filter((t) => now - t < 6 * 3600000);
+    if (heals.length >= 3) { diag("focus-heal", `gave up (${why}): ${heals.length} tries since ${new Date(heals[0]).toLocaleTimeString()}`); return; }
+    try { sessionStorage.setItem("skylight.focusHeal", String(now)); sessionStorage.setItem("skylight.focusHeals", JSON.stringify([...heals, now])); } catch (err) { /* no storage */ }
     const refresh = this.kbEntity.replace(/^switch\./, "button.").replace(/_keyboard$/, "_refresh"); // TouchKio's Refresh button
     if (now - last < 180000 && this._hass?.states?.[refresh]) {
       diag("focus-heal", `kiosk refresh (${why})`);

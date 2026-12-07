@@ -348,7 +348,7 @@ async def test_chore_view_and_give_with_rotation(hass, tmp_path, hass_storage, h
     from homeassistant.util import dt as dt_util
     hass.config.config_dir = str(tmp_path)
     today = dt_util.now().date()
-    start = (today - timedelta(days=today.weekday() + 1 + 7)).isoformat()  # the Sunday a week before this week's
+    start = (today - timedelta(days=(today.weekday() + 1) % 7 + 7)).isoformat()  # the Sunday a week before this week's (Sunday weeks; works on a Sunday too)
     hass_storage["skylight.data"] = {"version": 1, "key": "skylight.data", "data": {
         "members": [{"id": "a", "name": "A", "role": "kid", "color": "#123456", "avatar": "x", "calendars": []},
                     {"id": "b", "name": "B", "role": "kid", "color": "#123456", "avatar": "y", "calendars": []}],

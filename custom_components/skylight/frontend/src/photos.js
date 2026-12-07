@@ -1,6 +1,7 @@
 /* Skylight panel: photos and screensaver (methods mixed into SkylightPanel). */
 
-import { parseYmd, esc } from "./helpers.js?v=1.70.0";
+import { parseYmd, esc } from "./helpers.js?v=1.70.1";
+import { diag } from "./diag.js?v=1.70.1";
 
 export class PhotosView {
 
@@ -32,8 +33,12 @@ export class PhotosView {
       this._scrollGridHome();
     }
     const mins = Number(this.settings.screensaver_minutes || 0);
-    if (!mins || this.ui.saver || this.ui.dialog || this.popupHoldsScreen || !this._hasPhotoSource()) return;
-    if (Date.now() - this._lastActivity > mins * 60000) this.startSaver();
+    if (!mins || this.ui.saver || this.popupHoldsScreen || !this._hasPhotoSource()) return;
+    if (Date.now() - this._lastActivity <= mins * 60000) return;
+    // An editor or a pick list left open by a tap and forgotten must not keep the screen lit all night.
+    if (this.ui.dialog) { diag("idle", `closing ${this.ui.dialog.type} dialog`); this.closeDialog(); }
+    if (this.$pick?.firstChild) this.$pick.innerHTML = "";
+    this.startSaver();
   }
   _hasPhotoSource() {
     const im = this.data?.immich || {};

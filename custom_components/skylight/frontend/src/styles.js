@@ -619,7 +619,7 @@ label.check input { width:22px; height:22px; }
 .remrow { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 0; border-top:1px solid var(--line); }
 .remrow > b { flex:1 1 160px; } .remrow select { width:auto; }
 .remcard .aphead { background:var(--accent); color:#fff; }
-.alertpop { position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
+.alertpop { position:fixed; inset:0; z-index:700; /* above editors, pick lists and cook mode: OK is always reachable; the screensaver (900) still covers it at night */ background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:16px; }
 .apcard { width:min(640px,100%); max-height:90vh; overflow:auto; background:var(--card); color:var(--ink); border-radius:20px; box-shadow:0 12px 40px rgba(0,0,0,.4); border:4px solid var(--ac); }
 .aphead { display:flex; gap:14px; align-items:center; padding:18px 20px; font-size:24px; }
 .aphead small { display:block; font-size:15px; opacity:.9; }
@@ -673,6 +673,13 @@ label.check input { width:22px; height:22px; }
 .content.swipe-l { animation:swl .22s ease-out; }
 .content.swipe-r { animation:swr .22s ease-out; }
 .content { touch-action:pan-y; overscroll-behavior:contain; } /* scrolling to the end doesn't drag the whole page */
+/* A sideways swipe must never become the browser's "go back" (Chromium turns an unconsumed sideways scroll on a
+   touch screen into history navigation, which took the whole panel away). touch-action only counts between the
+   finger and the nearest scroll box, so the default is set on everything (at zero specificity: any rule above or
+   below wins), and the few boxes that scroll sideways say so. */
+:where(*) { touch-action:pan-y; }
+:host, :host * { overscroll-behavior-x:contain; }
+.caltool .seg, .caltool .seg *, .whourly, .whourly *, .mstrip, .mstrip *, .mrow, .mrow *, .meals, .meals *, header .members, header .members *, header *, .rail * { touch-action:pan-x pan-y; }
 /* The header and the tab bar don't scroll up/down: a vertical drag there must not drag the page (iPhone bounce). */
 header, .rail { touch-action:pan-x; overscroll-behavior:contain; }
 .repeat { background:var(--bg); border-radius:14px; padding:4px 12px 8px; margin:8px 0; }

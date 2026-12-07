@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { fuzz } from "./fuzz.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND = path.resolve(HERE, "../../custom_components/skylight/frontend");
@@ -1440,6 +1441,125 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  // The screensaver goes away on any touch: a drift, a long press, a double tap; and that touch changes nothing underneath.
+  async saver_touch(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912, ctx: { hasTouch: true }, setup: () => { D.photos = ["a.jpg"]; push(); } });
+    await p.tab("chores");
+    const cdp = await p.context().newCDPSession(p);
+    const box = await p.S(".chores .ctoggle").first().boundingBox();
+    const at = [box.x + box.width / 2, box.y + box.height / 2]; // a chore sits right under where the saver will be touched
+    const finger = async (x, y, { dx = 0, dy = 0, hold = 60 } = {}) => {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 4; i++) { if (dx || dy) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y: y + (dy * i) / 4 }] }); await p.waitForTimeout(hold / 4); }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await p.waitForTimeout(400);
+    };
+    for (const [name, o] of [["clean tap", {}], ["drifting 25px", { dx: 10, dy: 23 }], ["held 1.2 s", { hold: 1200 }], ["held and drifting", { hold: 900, dy: 18 }]]) {
+      await p.evaluate(() => el.startSaver()); await p.waitForTimeout(400);
+      eq(await p.evaluate(() => !!el.ui.saver && !!el.shadowRoot.querySelector(".saver")), true, `${name}: saver on`);
+      await finger(at[0], at[1], o);
+      eq(await p.evaluate(() => [!!el.ui.saver, el.shadowRoot.querySelectorAll(".saver").length]), [false, 0], `${name}: saver off`);
+      eq(await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length), 0, `${name}: the chore underneath was not touched`);
+    }
+    // the mouse (a laptop) too
+    await p.evaluate(() => el.startSaver()); await p.waitForTimeout(400);
+    await p.mouse.click(at[0], at[1]); await p.waitForTimeout(300);
+    eq(await p.evaluate(() => [!!el.ui.saver, window.calls.filter((c) => c.type === "skylight/chore/toggle").length]), [false, 0], "mouse click: saver off, chore untouched");
+    // and a tap right after is a normal tap again
+    await p.waitForTimeout(800); await finger(at[0], at[1], {});
+    eq(await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/chore/toggle").length), 1, "the next tap works as usual");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  // Nothing left open keeps the screen lit all night, and nothing left open hides a pop-up's OK.
+  async nothing_stuck(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T20:00:00", setup: () => { D.photos = ["a.jpg"]; D.settings.screensaver_minutes = 10; push(); } });
+    // 1) an editor left open: the screensaver still comes after the idle time, and the editor is gone under it
+    await p.tab("calendar"); await p.S('[data-action="new-event"]').first().click(); await wait(p, 300);
+    eq(await p.evaluate(() => el.ui.dialog?.type), "event", "event editor open");
+    await p.evaluate(() => { el._lastActivity = Date.now() - 11 * 60000; }); await wait(p, 16000);
+    eq(await p.evaluate(() => [!!el.ui.saver, el.ui.dialog]), [true, null], "idle with an editor open: screensaver on, editor closed");
+    await p.evaluate(() => el.stopSaver()); await wait(p, 200);
+    // 2) a pick list left open likewise
+    await p.tab("settings"); await p.evaluate(() => { el.openPickList(el.shadowRoot.querySelector("select")); }); await wait(p, 200);
+    eq(await p.evaluate(() => !!el.$pick.firstChild), true, "pick list open");
+    await p.evaluate(() => { el._lastActivity = Date.now() - 11 * 60000; }); await wait(p, 16000);
+    eq(await p.evaluate(() => [!!el.ui.saver, !!el.$pick.firstChild]), [true, false], "idle with a pick list open: screensaver on, list closed");
+    await p.evaluate(() => el.stopSaver()); await wait(p, 200);
+    // 3) a reminder while a recipe is open in cook mode: its OK is on top and works
+    await p.evaluate(() => { el.cook = { r: { name: "Soup", ingredients: [], steps: [] }, key: "soup", got: new Set(), step: 0 }; el.$cook.innerHTML = '<div class="cook"><h1>Soup</h1></div>'; });
+    await p.evaluate(() => window.remCb({ summary: "Piano", message: "Today at 8:30 PM", members: [], end: new Date(Date.now() + 3600000).toISOString() })); await wait(p, 300);
+    const okBox = await p.S('.alertpop [data-action="reminder-dismiss"]').boundingBox();
+    const onTop = await p.evaluate(([x, y]) => el.shadowRoot.elementFromPoint(x, y)?.closest("[data-action]")?.dataset.action, [okBox.x + okBox.width / 2, okBox.y + okBox.height / 2]);
+    eq(onTop, "reminder-dismiss", "OK sits above the recipe");
+    await p.S('.alertpop [data-action="reminder-dismiss"]').click(); await wait(p, 300);
+    eq(await p.evaluate(() => (el.ui.reminderPop || []).length), 0, "and closes the reminder");
+    await p.evaluate(() => { el.cook = null; el.$cook.innerHTML = ""; });
+    // 4) a reminder while an editor is open: OK on top of the editor too
+    await p.tab("calendar"); await p.S('[data-action="new-event"]').first().click(); await wait(p, 300);
+    await p.evaluate(() => window.remCb({ summary: "Bath", message: "Today at 9:00 PM", members: [], end: new Date(Date.now() + 3600000).toISOString() })); await wait(p, 300);
+    const ok2 = await p.S('.alertpop [data-action="reminder-dismiss"]').boundingBox();
+    eq(await p.evaluate(([x, y]) => el.shadowRoot.elementFromPoint(x, y)?.closest("[data-action]")?.dataset.action, [ok2.x + ok2.width / 2, ok2.y + ok2.height / 2]), "reminder-dismiss", "OK sits above the editor");
+    await p.S('.alertpop [data-action="reminder-dismiss"]').click(); await wait(p, 300);
+    eq(await p.evaluate(() => [(el.ui.reminderPop || []).length, el.ui.dialog?.type]), [0, "event"], "closed; the editor is still there");
+    await p.evaluate(() => el.closeDialog());
+    // 5) night: the screensaver may cover a waiting reminder; a tap brings the reminder back, OK closes it, and the saver returns later
+    await p.evaluate(() => { D.settings.night_start = "19:00"; D.settings.night_end = "06:00"; push(); }); await wait(p, 11000);
+    await p.evaluate(() => window.remCb({ summary: "Trash", message: "Tomorrow (all day)", members: [], end: new Date(Date.now() + 12 * 3600000).toISOString() })); await wait(p, 300);
+    await p.evaluate(() => { el._lastActivity = Date.now() - 11 * 60000; }); await wait(p, 16000);
+    eq(await p.evaluate(() => [!!el.ui.saver, (el.ui.reminderPop || []).length]), [true, 1], "at night the screensaver covers the waiting reminder");
+    await p.mouse.click(600, 400); await wait(p, 200);
+    eq(await p.evaluate(() => [!!el.ui.saver, el.shadowRoot.querySelectorAll(".alertpop").length]), [false, 1], "a touch clears it and the reminder is there");
+    await wait(p, 400); await p.S('.alertpop [data-action="reminder-dismiss"]').click(); await wait(p, 300);
+    eq(await p.evaluate(() => (el.ui.reminderPop || []).length), 0, "OK closes it");
+    // 6) a new version arriving reloads the screen once, never in a loop, and not while someone is in an editor
+    await p.evaluate(() => { window.RELOADS = 0; el._reloadPage = () => { window.RELOADS++; }; });
+    await p.S('[data-action="new-event"]').first().click(); await wait(p, 300);
+    await p.evaluate(() => { D.version = "9.9.9"; push(); }); await wait(p, 500);
+    eq(await p.evaluate(() => window.RELOADS), 0, "not while the editor is open");
+    await p.evaluate(() => el.closeDialog()); await wait(p, 61000);
+    eq(await p.evaluate(() => window.RELOADS), 1, "reloaded once the editor closed");
+    await p.evaluate(() => { push(); push(); }); await wait(p, 61000);
+    eq(await p.evaluate(() => window.RELOADS), 1, "and not again for the same version");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+  // The keyboard self-heal stops reloading the screen once it is clear that reloading doesn't help.
+  async heal_backoff(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912 });
+    await p.evaluate(() => { window.RELOADS = 0; el._reloadPage = () => { window.RELOADS++; }; el.kbEntity = "switch.touchkio_kitchen_keyboard"; sessionStorage.clear(); });
+    const heal = async () => { await p.evaluate(() => { el._healAt = 0; el._focusHeal("test"); }); await p.waitForTimeout(1400); return p.evaluate(() => window.RELOADS); };
+    eq(await heal(), 1, "first heal reloads");
+    eq(await heal(), 2, "second too");
+    eq(await heal(), 3, "third too");
+    eq(await heal(), 3, "the fourth within six hours gives up");
+    eq(await heal(), 3, "and stays given up");
+    await p.evaluate(() => { const old = Date.now() - 7 * 3600000; sessionStorage.setItem("skylight.focusHeals", JSON.stringify([old, old, old])); });
+    eq(await heal(), 4, "six hours later it may try again");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
+  async fuzz(browser, base) {
+    const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);
+    const steps = Number(process.env.FUZZ_STEPS || 120);
+    for (const seed of seeds) {
+      const p = await open(browser, base, { width: 1536, height: 864, at: "2026-10-17T09:00:00", ctx: { hasTouch: true }, setup: () => {
+        D.photos = ["a.jpg", "b.jpg"]; D.settings.screensaver_minutes = 10; D.lists[0].items = ["Milk", "Eggs"].map((t, i) => ({ id: "f" + i, text: t, done: false })); push();
+      } });
+      await p.addInitScript(() => {});
+      await p.evaluate(() => { window.__errs = []; window.addEventListener("error", (e) => window.__errs.push(e.message)); window.addEventListener("unhandledrejection", (e) => window.__errs.push("unhandled: " + (e.reason?.message || e.reason))); el._reloadPage = () => { window.RELOADS = (window.RELOADS || 0) + 1; }; });
+      p.on("pageerror", (e) => p.evaluate((m) => window.__errs?.push(m), e.message).catch(() => {}));
+      p.on("framenavigated", (f) => { if (f === p.mainFrame()) console.log(`      NAVIGATED to ${f.url()}`); });
+      await fuzz(p, { seed, steps, wait: (ms) => wait(p, ms), log: !!process.env.FUZZ_LOG });
+      eq(p.errors, [], `seed ${seed}: page errors`);
+      console.log(`      seed ${seed}: ${steps} steps ok`);
+      await p.context().close();
+    }
+  },
+
   // 📋 All on the Chores tab: every chore each kid has, once, with when it repeats.
   async chores_all_view(browser, base) {
     const p = await open(browser, base, { width: 1300, height: 912 });
@@ -1608,12 +1728,14 @@ const SCENARIOS = {
       await p.evaluate(() => { window.push(); el.render(); }); await p.waitForTimeout(100);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
       eq(await p.evaluate((t) => D.chores.find((c) => c.title.startsWith(t.split("\n")[0].trim())).completions.length, title), 1, `Today screen: "${title.split("\n")[0]}" ticked through a redraw`); }
-    // Reminder OK: a drifting tap and a long press both close it.
-    for (const opts of [{ dx: 8, dy: 18 }, { hold: 700 }]) {
+    // Reminder OK: a drifting tap and a long press both close it, and nothing under the pop-up gets the touch.
+    await p.tab("calendar"); await wait(p, 300);
+    for (const opts of [{}, { dx: 8, dy: 18 }, { hold: 700 }]) {
       await p.evaluate(() => window.remCb({ summary: "Out to eat", message: "Today at 6:00 PM", start: "2026-10-17T18:00:00-05:00", members: [] })); await p.waitForTimeout(300);
       eq(await p.S(".alertpop .remcard").count(), 1, "reminder shown");
       const [x, y] = await mid(p.S('.alertpop [data-action="reminder-dismiss"]')); await finger(x, y, opts);
       eq(await p.S(".alertpop").count(), 0, `OK closes it (${JSON.stringify(opts)})`);
+      eq(await p.evaluate(() => [el.ui.dialog?.type || null, el.ui.tab]), [null, "calendar"], `and the calendar under it was not touched (${JSON.stringify(opts)})`);
     }
     // Chores: a swipe changes the day and must not tick the chore it started on; a tap half a second later works.
     await p.tab("chores"); await wait(p, 300);
@@ -2307,7 +2429,7 @@ const SCENARIOS = {
 };
 
 const wanted = process.argv.slice(2);
-const names = wanted.length ? wanted : Object.keys(SCENARIOS);
+const names = wanted.length ? wanted : Object.keys(SCENARIOS).filter((n) => n !== "fuzz"); // the random walk runs only when asked for (slow)
 const srv = await serve();
 const base = `http://localhost:${srv.address().port}/`;
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
