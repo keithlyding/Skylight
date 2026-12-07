@@ -1,0 +1,119 @@
+name: Nightly battery
+
+# Every night on main: the random walk over the whole panel (tests/e2e/fuzz.mjs: real touch gestures,
+# clock jumps, pop-ups, resizes, typing) on four seeds new each night (from the date: 2026120701 to
+# 2026120704 on 7 Dec 2026), 150 steps each, so each night tries what no push has tried. A failure
+# goes into one open issue labeled "battery" with the seed and the steps to replay:
+#   FUZZ_SEED=SEED FUZZ_STEPS=150 FUZZ_LOG=1 node tests/e2e/run.mjs fuzz
+on:
+  schedule:
+    - cron: "0 5 * * *"           # 05:00 UTC: midnight Eastern (1 AM in summer time)
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "First seed (empty: from today's date)"
+        required: false
+        default: ""
+      steps:
+        description: "Steps per seed"
+        required: false
+        default: "150"
+
+permissions:
+  contents: read
+
+jobs:
+  battery:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    name: battery ${{ matrix.n }}
+    # Pinned: ubuntu-latest moved to 26.04 in Oct 2026 and Playwright's browser installer doesn't support it yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+
+      - name: Seed
+        id: seed
+        env:
+          FIRST: ${{ inputs.seed }}
+        run: |
+          first="${FIRST:-$(date -u +%Y%m%d)00}"
+          echo "seed=$((first + ${{ matrix.n }}))" >> "$GITHUB_OUTPUT"
+
+      - name: Random walk (seed ${{ steps.seed.outputs.seed }})
+        env:
+          FUZZ_SEED: ${{ steps.seed.outputs.seed }}
+          FUZZ_STEPS: ${{ inputs.steps || '150' }}
+          FUZZ_LOG: "1"
+        run: |
+          set -o pipefail
+          node tests/e2e/run.mjs fuzz 2>&1 | tee battery.log
+
+      - name: What failed (for the issue)
+        if: failure()
+        run: |
+          mkdir -p summary
+          {
+            echo "### seed ${{ steps.seed.outputs.seed }}"
+            echo
+            echo '```'
+            if grep -q '^FAIL' battery.log 2>/dev/null; then
+              grep -v '^    at ' battery.log | grep -A40 '^FAIL' | head -60
+            elif [ -f battery.log ]; then
+              tail -40 battery.log          # (stopped without a FAIL line: a crash or the time limit)
+            else
+              echo "(no log: the battery didn't start; see the run)"
+            fi
+            echo '```'
+            echo
+            echo "Replay: \`FUZZ_SEED=${{ steps.seed.outputs.seed }} FUZZ_STEPS=${{ inputs.steps || '150' }} FUZZ_LOG=1 node tests/e2e/run.mjs fuzz\`"
+          } > "summary/battery-${{ matrix.n }}.md"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: summary-${{ matrix.n }}
+          path: summary
+          if-no-files-found: ignore
+
+  # one open issue labeled "battery": made at the first failure, commented on at the next ones.
+  # (always(): a job cancelled or timed out must still reach the issue)
+  report:
+    needs: battery
+    if: ${{ always() && needs.battery.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true        # (none when every job that ran passed)
+        with:
+          pattern: summary-*
+          merge-multiple: true
+          path: summary
+      - name: Report in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "Nightly battery of $(date -u +%F) failed: $RUN_URL"
+            echo
+            cat summary/*.md 2>/dev/null || echo "(a job did not finish: see the run)"
+          } > body.md
+          gh label create battery --color 5319E7 --description "Nightly battery failure" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --label battery --state open --search "Nightly battery in:title" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Nightly battery: the random walk found something" --label battery --body-file body.md
+          fi

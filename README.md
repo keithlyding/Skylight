@@ -164,6 +164,7 @@ Home Assistant can't attach a reminder to a Google (or other) calendar event, so
 - **Screens:** each screen showing the panel chooses for itself (saved on that device) whether reminders pop up there with a chime. The wall display defaults to all events; phones default to off, since they get push notifications.
 - A reminder (or a weather alert pop-up) counts as someone needing the screen: it clears the photo screensaver, and the screensaver stays off until someone taps OK or the event is over (then the pop-up closes by itself). During the family's night hours the screensaver may come back over a waiting pop-up; it's shown again in the morning.
 - An event that is on two calendars (his and hers) reminds everyone once, not twice, and the pop-up's OK closes every copy of it.
+- **Put the keyboard away.** While the kiosk's keyboard is up, a ⌨⌄ button sits in the bottom-right corner (like a phone's): one tap hides the keyboard and leaves the text box.
 - **Nothing gets stuck on a touch screen.** A sideways swipe is never the browser's "go back" (which took the whole panel away). The photo screensaver clears the moment a finger lands on it, however the finger moves, and that touch does nothing underneath. An editor or pick list left open doesn't keep the screen lit: the screensaver still comes after the idle time. A reminder's OK sits above editors and cook mode. The keyboard self-heal stops reloading the screen after three tries in six hours.
 - **Ticks that always land.** Chore and list check-offs and a pop-up's OK run the moment the finger lifts, so a child's tap still counts when the finger drifts a little (the browser would call that a scroll), is held a bit long (a long-press to the browser), lands while the page is redrawing, or comes together with another child's tap or a resting palm. The tick shows at once and goes back (with a message) only if Home Assistant refuses. Two quick taps on the same chore mean "done", not "done, undone". A real swipe or drag still ticks nothing.
 - Reminders follow the event: Home Assistant looks up the event's current time before reminding, so moving it in Google Calendar moves the reminder. Each reminder is sent once.
@@ -390,3 +391,9 @@ Files import each other with `?v=<version>` so an update never mixes old and new
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Keith Lyding.
+
+## Checks that run on their own
+
+- **Every push** (`.github/workflows/validate.yml`): hassfest, HACS, the slop check (`tools/slop_check.py`: swallowed errors, placeholders, unused code, empty tests, filler words), the Python tests and the browser tests. **A green push to main becomes a release** (`vX.Y.Z`, notes from the commit), and HACS installs releases: the kitchen screen's overnight update only ever gets a version every check passed.
+- **Every night** (`nightly-battery.yml`): the random walk over the whole panel (`tests/e2e/fuzz.mjs`: real touch gestures with drift, long holds and two fingers, clock jumps through idle, night and midnight, pop-ups, resizes, typing) on four seeds new each night. A failure opens or comments on one issue labeled `battery` with the seed and the steps to replay: `FUZZ_SEED=… FUZZ_STEPS=150 FUZZ_LOG=1 node tests/e2e/run.mjs fuzz`.
+- **Every Monday** (`security-check.yml`): secrets in the repository or its history (gitleaks), known vulnerabilities in the test tooling (pip-audit, npm audit); the Validate workflow's own weekly run tries the newest Home Assistant release. Findings go into one issue labeled `security`.

@@ -30,6 +30,16 @@ jobs:
           # The icon lives in the home-assistant/brands repo; not submitted yet.
           ignore: brands
 
+  slop:
+    name: Slop check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python tools/slop_check.py
+
   pytest:
     name: Python tests
     runs-on: ubuntu-latest
@@ -56,3 +66,26 @@ jobs:
       - run: npm install
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+
+  # A green push to main becomes a release, and HACS installs releases: the kitchen screen's overnight
+  # update only ever gets a version every check above passed. (A red push stays on main but is never
+  # installed.) The release carries the commit message as its notes.
+  release:
+    name: Release
+    needs: [hassfest, hacs, slop, pytest, e2e]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release this version, unless it already is
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(python3 -c "import json; print(json.load(open('custom_components/skylight/manifest.json'))['version'])")
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$v is already released"; exit 0
+          fi
+          git log -1 --pretty=%B > notes.md
+          gh release create "v$v" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$v" --notes-file notes.md

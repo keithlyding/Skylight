@@ -559,6 +559,8 @@ label.check input { width:22px; height:22px; }
 /* Night dim overlay: only in the page while dimming is on (an always-present, invisible full-screen
    layer is a needless graphics layer on phones; see v1.44.1). */
 #dim { position:fixed; inset:0; background:#000; pointer-events:none; z-index:950; display:none; }
+.kbhide { position:fixed; right:14px; bottom:14px; z-index:800; display:flex; align-items:center; gap:4px; padding:10px 16px; border-radius:999px; font-size:24px; line-height:1; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:0 4px 16px rgba(0,0,0,.25); }
+.kbhide small { font-size:18px; }
 #dim.on { display:block; }
 .season { margin-left:6px; font-size:20px; }
 .dateline { display:flex; align-items:center; gap:4px; }

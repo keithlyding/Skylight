@@ -664,13 +664,13 @@ const SCENARIOS = {
 
   async alerts(browser, base) {
     const p = await open(browser, base);
-    await p.evaluate(() => { el.__seen = []; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) {} el._checkNewAlerts(); el.render(); });
+    await p.evaluate(() => { el.__seen = []; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) { /* storage off */ } el._checkNewAlerts(); el.render(); });
     check((await p.S(".alertpop").count()) === 1, "severe alert pops up");
     await p.S('[data-action="alert-dismiss"]').click();
     await p.evaluate(() => el._checkNewAlerts());
     check((await p.S(".alertpop").count()) === 0, "dismissed alert stays dismissed");
     // Turn thunderstorms off in Setup: no pop-up and no banner, but still listed on the Weather tab
-    await p.evaluate(() => { el.__seen = []; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) {} });
+    await p.evaluate(() => { el.__seen = []; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) { /* storage off */ } });
     await p.tab("settings");
     await p.S('input[data-change="alert-type"][data-type="thunderstorm"]').evaluate((e) => e.click()); await p.waitForTimeout(300);
     eq(await p.evaluate(() => D.settings.alert_hide), ["thunderstorm"], "type turned off");
@@ -805,7 +805,7 @@ const SCENARIOS = {
     await p.S('[data-action="edit-list"]').click(); await p.S("#l-name").fill("Food"); await p.S('[data-action="save-list"]').click(); await p.waitForTimeout(300);
     eq(await p.evaluate(() => D.lists[0].name + ":" + D.lists[0].items.length), "Food:5", "rename keeps items");
     // linked HA list: handles only when it supports reordering
-    await p.evaluate(() => { window.TODO = [{ uid: "t1", summary: "A", status: "needs_action" }, { uid: "t2", summary: "B", status: "needs_action" }, { uid: "t3", summary: "C", status: "needs_action" }]; todoCb({ items: TODO }); el.render(); });
+    await p.evaluate(() => { window.TODOS = [{ uid: "t1", summary: "A", status: "needs_action" }, { uid: "t2", summary: "B", status: "needs_action" }, { uid: "t3", summary: "C", status: "needs_action" }]; todoCb({ items: TODOS }); el.render(); });
     await p.S(`[data-action="pick-list"][data-list="todo:todo.mealie_shopping"]`).click(); await p.waitForTimeout(200);
     eq(await p.S("[data-drag]").count(), 0, "no handles without HA move support");
     await p.evaluate(() => { el._hass.states["todo.mealie_shopping"].attributes.supported_features = 15; el.render(); });
@@ -1537,6 +1537,28 @@ const SCENARIOS = {
     eq(await heal(), 3, "and stays given up");
     await p.evaluate(() => { const old = Date.now() - 7 * 3600000; sessionStorage.setItem("skylight.focusHeals", JSON.stringify([old, old, old])); });
     eq(await heal(), 4, "six hours later it may try again");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  // A "put the keyboard away" button sits in the corner while the kiosk's keyboard is up, like a phone's.
+  async kb_hide_button(browser, base) {
+    const p = await open(browser, base, { width: 1536, height: 864 });
+    const setKb = (state) => p.evaluate((st) => { el._hass.states["switch.touchkio_kitchen_keyboard"] = { state: st, attributes: {} }; el.hass = { ...el._hass }; }, state);
+    await p.evaluate(() => { localStorage.setItem("skylight.kbEntity", "switch.touchkio_kitchen_keyboard"); el._kbEntity = undefined; });
+    await setKb("off"); await p.waitForTimeout(100);
+    eq(await p.S("#kbhide").count(), 0, "no button while the keyboard is down");
+    await setKb("on"); await p.waitForTimeout(100);
+    eq(await p.S("#kbhide").count(), 1, "the button appears when the keyboard comes up");
+    await p.tab("lists"); await p.S("#newitem").focus();
+    const before = await p.evaluate(() => window.calls.filter((c) => c.svc === "switch.turn_off").length);
+    await p.S("#kbhide").click(); await p.waitForTimeout(300);
+    eq(await p.evaluate(() => window.calls.filter((c) => c.svc === "switch.turn_off").length), before + 1, "tapping it asks the kiosk to hide its keyboard");
+    eq(await p.evaluate(() => el.shadowRoot.activeElement?.id || null), null, "and leaves the text box");
+    await setKb("off"); await p.waitForTimeout(100);
+    eq(await p.S("#kbhide").count(), 0, "gone once the keyboard is down");
+    await setKb("on"); await p.evaluate(() => el.startSaver()); await p.waitForTimeout(300);
+    eq(await p.S("#kbhide").count(), 0, "never over the screensaver");
     eq(p.errors, [], "no page errors");
     await p.context().close();
   },

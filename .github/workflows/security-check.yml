@@ -1,0 +1,86 @@
+name: Security check
+
+# Weekly: secrets that slipped into the repository or its history (gitleaks: the family's keys stay
+# in Home Assistant, never in git), known vulnerabilities in the test tooling (pip-audit, npm audit),
+# and a run of the integration against the newest Home Assistant release (the Validate workflow's own
+# weekly run does hassfest and the tests). Findings go into one open issue labeled "security";
+# nothing is changed automatically.
+on:
+  schedule:
+    - cron: "41 6 * * 1"          # Mondays 06:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0             # (the whole history: a secret removed later still counts)
+
+      - name: Secrets in the repository or its history (gitleaks)
+        id: leaks
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          v=8.21.2
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${v}/gitleaks_${v}_linux_x64.tar.gz" | tar xz gitleaks
+          ./gitleaks git --no-banner --redact=80 --report-format json --report-path leaks.json . 2>&1 | tee leaks.txt
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Known vulnerabilities in the Python test tooling (pip-audit)
+        id: audit
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m pip install --quiet pip-audit pytest-homeassistant-custom-component home-assistant-frontend ical respx aiomealie gcal_sync
+          python -m pip_audit --progress-spinner off --desc on 2>&1 | tee audit.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Known vulnerabilities in the browser test tooling (npm audit)
+        id: npm
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm install --silent
+          npm audit --audit-level=high 2>&1 | tee npm.txt
+
+      - name: Report in an issue
+        if: steps.leaks.outcome == 'failure' || steps.audit.outcome == 'failure' || steps.npm.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "Automatic weekly security check ($(date -u +%F)): $RUN_URL"
+            echo
+            echo "### Secrets (gitleaks): ${{ steps.leaks.outcome }}"
+            echo '```'; tail -30 leaks.txt; echo '```'
+            echo
+            echo "### Python test tooling (pip-audit): ${{ steps.audit.outcome }}"
+            echo '```'; tail -40 audit.txt; echo '```'
+            echo
+            echo "### Browser test tooling (npm audit): ${{ steps.npm.outcome }}"
+            echo '```'; tail -40 npm.txt; echo '```'
+          } > body.md
+          gh label create security --color B60205 --description "Security" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --label security --state open --search "Security check in:title" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Security check: something needs attention" --label security --body-file body.md
+          fi
+
+      - name: Fail when something needs attention
+        if: steps.leaks.outcome == 'failure' || steps.audit.outcome == 'failure' || steps.npm.outcome == 'failure'
+        run: exit 1

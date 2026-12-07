@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.70.1";
-import { STYLES } from "./styles.js?v=1.70.1";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.70.1";
-import { CalendarView } from "./calendar.js?v=1.70.1";
-import { WeatherView } from "./weather.js?v=1.70.1";
-import { HomeView } from "./home.js?v=1.70.1";
-import { ChoresView } from "./chores.js?v=1.70.1";
-import { MealsView } from "./meals.js?v=1.70.1";
-import { ListsView } from "./lists.js?v=1.70.1";
-import { PhotosView } from "./photos.js?v=1.70.1";
-import { SettingsView } from "./settings.js?v=1.70.1";
-import { PickersView } from "./pickers.js?v=1.70.1";
-import { keepAwake } from "./wake.js?v=1.70.1";
-import { MlbView } from "./mlb.js?v=1.70.1";
-import { TravelView } from "./travel.js?v=1.70.1";
-import { NotesView } from "./notes.js?v=1.70.1";
-import { VerseView } from "./verses.js?v=1.70.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc } from "./helpers.js?v=1.71.0";
+import { STYLES } from "./styles.js?v=1.71.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.71.0";
+import { CalendarView } from "./calendar.js?v=1.71.0";
+import { WeatherView } from "./weather.js?v=1.71.0";
+import { HomeView } from "./home.js?v=1.71.0";
+import { ChoresView } from "./chores.js?v=1.71.0";
+import { MealsView } from "./meals.js?v=1.71.0";
+import { ListsView } from "./lists.js?v=1.71.0";
+import { PhotosView } from "./photos.js?v=1.71.0";
+import { SettingsView } from "./settings.js?v=1.71.0";
+import { PickersView } from "./pickers.js?v=1.71.0";
+import { keepAwake } from "./wake.js?v=1.71.0";
+import { MlbView } from "./mlb.js?v=1.71.0";
+import { TravelView } from "./travel.js?v=1.71.0";
+import { NotesView } from "./notes.js?v=1.71.0";
+import { VerseView } from "./verses.js?v=1.71.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss"]);
@@ -49,6 +49,18 @@ export class SkylightPanel extends HTMLElement {
     this._hass = hass;
     if (first) this._start();
     else if (this.settings?.idle_entity && hass?.states?.[this.settings.idle_entity]?.state !== this._idleState) this._applyLook(); // someone came in or left
+    this._syncKbButton();
+  }
+  // A "put the keyboard away" button (like a phone's) in the corner while the kiosk's keyboard is up.
+  _syncKbButton() {
+    const want = !!this.shadowRoot && this.kbShowing && !this.ui?.saver;
+    let b = this.shadowRoot?.getElementById("kbhide");
+    if (want && !b) {
+      b = document.createElement("button"); b.id = "kbhide"; b.className = "kbhide"; b.type = "button";
+      b.dataset.action = "kb-hide"; b.setAttribute("aria-label", "Hide the keyboard"); b.title = "Hide the keyboard";
+      b.innerHTML = "⌨<small>⌄</small>";
+      this.shadowRoot.appendChild(b);
+    } else if (!want && b) b.remove();
   }
   get hass() { return this._hass; }
   set panel(_p) {}
@@ -823,6 +835,12 @@ export class SkylightPanel extends HTMLElement {
       case "kb-entity":
         try { if (el.value) localStorage.setItem("skylight.kbEntity", el.value); else localStorage.removeItem("skylight.kbEntity"); } catch (e) { /* private mode */ }
         this.render(); break;
+      case "kb-hide": { // the corner button: put the keyboard away and leave the text box
+        diag("tap", "kb-hide");
+        this.shadowRoot.activeElement?.blur?.();
+        if (this.kbEntity) this._kbShow(false);
+        this._syncKbButton(); break;
+      }
       case "kb-show": {
         if (!this.kbEntity) { this._toast("Pick this screen's keyboard switch first"); break; }
         const on = !this.kbShowing;

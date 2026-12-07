@@ -1,7 +1,7 @@
 /* Skylight panel: photos and screensaver (methods mixed into SkylightPanel). */
 
-import { parseYmd, esc } from "./helpers.js?v=1.70.1";
-import { diag } from "./diag.js?v=1.70.1";
+import { parseYmd, esc } from "./helpers.js?v=1.71.0";
+import { diag } from "./diag.js?v=1.71.0";
 
 export class PhotosView {
 
@@ -61,6 +61,7 @@ export class PhotosView {
     if (this.ui.saver || this.popupHoldsScreen) return;
     this.relock();
     this.ui.saver = true; // guard against double start while loading
+    this._syncKbButton(); // (no keyboard button over the screensaver)
     let photos = [];
     try { photos = await this._photoUrls(); } catch (e) { console.warn(e); }
     if (!photos.length) {
@@ -80,6 +81,7 @@ export class PhotosView {
   }
   stopSaver() {
     this.ui.saver = false; this.$saver.innerHTML = ""; clearInterval(this._slideTimer); this._lastActivity = Date.now();
+    this._syncKbButton();
   }
   _nextSlide() {
     const a = this.shadowRoot.getElementById("sv-a"), b = this.shadowRoot.getElementById("sv-b"), bg = this.shadowRoot.getElementById("sv-bg");
