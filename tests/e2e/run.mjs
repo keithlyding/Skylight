@@ -2148,6 +2148,7 @@ const SCENARIOS = {
     await p.S('[data-action="kb-show"]').click(); await p.waitForTimeout(200);
     eq(await p.evaluate(() => calls.filter((c) => c.svc === "button.press").length), 1, "a button entity is pressed to show the keyboard");
     // number boxes get finger-sized − / + buttons on a touch screen, and they fire the setting's change
+    await p.S('[data-action="setup-tab"][data-tab="photos"]').click(); await p.waitForTimeout(300); // (seconds per photo lives on the Photos tab)
     const secs = p.S('.stepper:has(input[data-key="photo_seconds"])');
     eq(await secs.count(), 1, "seconds-per-photo has a stepper");
     const before = await secs.locator("input").inputValue();
