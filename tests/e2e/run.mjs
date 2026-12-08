@@ -2054,7 +2054,7 @@ const SCENARIOS = {
     eq(await p.S(".remcard").count(), 1, "pop-up for an event that is still on");
     await p.evaluate(() => el._expireReminders()); eq(await p.S(".remcard").count(), 1, "not closed early");
     await wait(p, 1500); await p.evaluate(() => el._expireReminders()); await wait(p, 200);
-    eq(await p.S(".remcard").count(), 0, "closed by itself once the event ended");
+    eq(await p.S(".remcard").count(), 0, `closed by itself once the event ended (${await p.evaluate(() => JSON.stringify({ now: new Date().toISOString(), pops: el.ui.reminderPop, finger: el._fingerDown, pending: el._renderWhenUp }))})`);
     await p.evaluate(async () => { await el.startSaver(); }); await wait(p, 300);
     eq(await p.evaluate(() => el.ui.saver), true, "and the screensaver is allowed again");
     eq(p.errors, [], "page errors");
