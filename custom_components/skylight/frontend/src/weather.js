@@ -1,6 +1,6 @@
 /* Skylight panel: weather tab, alerts and hints (methods mixed into SkylightPanel). */
 
-import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.73.0";
+import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.73.1";
 
 export class WeatherView {
 
@@ -67,9 +67,14 @@ export class WeatherView {
   _checkNewAlerts() {
     const list = (this.alerts?.alerts || []).filter((a) => this._popupLevels().includes(a.severity) && this._alertShown(a));
     const seen = this._seenAlerts();
-    const fresh = list.filter((a) => a.id && !seen.includes(a.id));
+    // An alert pops up once. Checking again two minutes later must not pop it again, wake the screen or chime:
+    // that kept the screensaver off all night (the owner, 8 Dec 2026). An alert that goes away and comes back is new.
+    const popped = (this._popped ||= new Set());
+    for (const id of popped) if (!list.some((a) => a.id === id)) popped.delete(id);
+    const fresh = list.filter((a) => a.id && !seen.includes(a.id) && !popped.has(a.id));
     if (!fresh.length) return;
-    this.ui.alertPop = fresh.map((a) => a.id);
+    fresh.forEach((a) => popped.add(a.id));
+    this.ui.alertPop = [...new Set([...(this.ui.alertPop || []), ...fresh.map((a) => a.id)])];
     if (this.ui.saver) this.stopSaver();
     this._lastActivity = Date.now();
     if (this.settings.alert_sound !== false) this._chime();

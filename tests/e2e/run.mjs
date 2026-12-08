@@ -664,13 +664,17 @@ const SCENARIOS = {
 
   async alerts(browser, base) {
     const p = await open(browser, base);
-    await p.evaluate(() => { el.__seen = []; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) { /* storage off */ } el._checkNewAlerts(); el.render(); });
+    await p.evaluate(() => { el.__seen = []; el._popped = null; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) { /* storage off */ } el._checkNewAlerts(); el.render(); }); // (open() cleared the pop-up without dismissing it)
     check((await p.S(".alertpop").count()) === 1, "severe alert pops up");
+    // the two-minute re-check must not pop it again: the screensaver can come on at night and the chime stays quiet
+    await p.evaluate(() => { el._lastActivity = Date.now() - 3600000; el.__chimes = 0; el._chime = () => { el.__chimes++; }; el.ui.saver = true; el._checkNewAlerts(); });
+    eq(await p.evaluate(() => [el.ui.saver, el.__chimes, Date.now() - el._lastActivity > 3000000]), [true, 0, true], "a second check of the same alert changes nothing");
+    await p.evaluate(() => { el.ui.saver = false; });
     await p.S('[data-action="alert-dismiss"]').click();
     await p.evaluate(() => el._checkNewAlerts());
     check((await p.S(".alertpop").count()) === 0, "dismissed alert stays dismissed");
     // Turn thunderstorms off in Setup: no pop-up and no banner, but still listed on the Weather tab
-    await p.evaluate(() => { el.__seen = []; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) { /* storage off */ } });
+    await p.evaluate(() => { el.__seen = []; el._popped = null; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) { /* storage off */ } });
     await p.tab("settings");
     await p.S('input[data-change="alert-type"][data-type="thunderstorm"]').evaluate((e) => e.click()); await p.waitForTimeout(300);
     eq(await p.evaluate(() => D.settings.alert_hide), ["thunderstorm"], "type turned off");
