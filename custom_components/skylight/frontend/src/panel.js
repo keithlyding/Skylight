@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES } from "./helpers.js?v=1.73.1";
-import { STYLES } from "./styles.js?v=1.73.1";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.73.1";
-import { CalendarView } from "./calendar.js?v=1.73.1";
-import { WeatherView } from "./weather.js?v=1.73.1";
-import { HomeView } from "./home.js?v=1.73.1";
-import { ChoresView } from "./chores.js?v=1.73.1";
-import { MealsView } from "./meals.js?v=1.73.1";
-import { ListsView } from "./lists.js?v=1.73.1";
-import { PhotosView } from "./photos.js?v=1.73.1";
-import { SettingsView } from "./settings.js?v=1.73.1";
-import { PickersView } from "./pickers.js?v=1.73.1";
-import { keepAwake } from "./wake.js?v=1.73.1";
-import { MlbView } from "./mlb.js?v=1.73.1";
-import { TravelView } from "./travel.js?v=1.73.1";
-import { NotesView } from "./notes.js?v=1.73.1";
-import { VerseView } from "./verses.js?v=1.73.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES } from "./helpers.js?v=1.74.0";
+import { STYLES } from "./styles.js?v=1.74.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.74.0";
+import { CalendarView } from "./calendar.js?v=1.74.0";
+import { WeatherView } from "./weather.js?v=1.74.0";
+import { HomeView } from "./home.js?v=1.74.0";
+import { ChoresView } from "./chores.js?v=1.74.0";
+import { MealsView } from "./meals.js?v=1.74.0";
+import { ListsView } from "./lists.js?v=1.74.0";
+import { PhotosView } from "./photos.js?v=1.74.0";
+import { SettingsView } from "./settings.js?v=1.74.0";
+import { PickersView } from "./pickers.js?v=1.74.0";
+import { keepAwake } from "./wake.js?v=1.74.0";
+import { MlbView } from "./mlb.js?v=1.74.0";
+import { TravelView } from "./travel.js?v=1.74.0";
+import { NotesView } from "./notes.js?v=1.74.0";
+import { VerseView } from "./verses.js?v=1.74.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss"]);
@@ -400,11 +400,17 @@ export class SkylightPanel extends HTMLElement {
       diag("tap", "saver-off");
       this.stopSaver(); this._saverTap = true; this._suppressClickUntil = Date.now() + 2000; // (shortened once the finger lifts)
     }, { passive: true, capture: true });
+    // The held-back redraw runs once the tap's click has been delivered (Chrome sends the click a moment after
+    // pointerup, as a separate event): redrawing at pointerup itself replaced the tapped element first, and the
+    // click landed on a node no longer in the page (the nightly battery, 7 Dec 2026). So: right after the click,
+    // or 400 ms after the finger lifted if no click comes (a cancelled touch, a drag).
+    const heldRedraw = () => { if (this._renderWhenUp) { this._renderWhenUp = false; clearTimeout(this._renderLater); this.render(); } };
     for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => {
       this._fingerDown = 0;
       if (this._saverTap) { this._saverTap = false; this._suppressClickUntil = Date.now() + 300; } // the touch that cleared the screensaver ends here
-      if (this._renderWhenUp) { this._renderWhenUp = false; setTimeout(() => this.render(), 0); } // after this tap's click has run
+      if (this._renderWhenUp) { clearTimeout(this._renderLater); this._renderLater = setTimeout(heldRedraw, 400); }
     }, { capture: true });
+    this.shadowRoot.addEventListener("click", () => { if (this._renderWhenUp) setTimeout(heldRedraw, 0); }, { capture: true }); // after the click's own handlers
     // Tick buttons (chores, list items, a reminder's OK) run on the finger lifting, not on the browser's click:
     // a touch that drifts a little becomes a scroll in the browser's eyes (it cancels the pointer, no click), and
     // one held a bit long becomes a long-press (no click either). Both are still a tap to a child.

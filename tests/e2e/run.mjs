@@ -1609,6 +1609,37 @@ const SCENARIOS = {
     }
   },
 
+  // A pop-up nobody taps closes after the timeout: the screensaver may come back, the alert stays in the banner.
+  async popup_timeout(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T12:00:00", setup: () => { D.photos = ["a.jpg"]; push(); } });
+    await p.evaluate(() => { clearInterval(el._alertTimer); el._popped = null; el.__seen = []; try { localStorage.removeItem("skylight.seenAlerts"); } catch (e) { /* storage off */ } el._checkNewAlerts(); el.render(); });
+    eq(await p.S(".alertpop").count(), 1, "alert pop-up up");
+    await wait(p, 19 * 60000);
+    eq(await p.S(".alertpop").count(), 1, "still there after 19 minutes");
+    await wait(p, 2 * 60000);
+    eq(await p.S(".alertpop").count(), 0, "gone after 20 minutes without a tap");
+    check((await p.evaluate(() => el._seenAlerts())).length === 1, "and counted as seen: it won't pop again");
+    check(await p.evaluate(() => (el.alerts?.alerts || []).length > 0), "but still listed");
+    await p.evaluate(() => { el._lastActivity = Date.now() - 3600000; el._checkIdle(); }); await wait(p, 400);
+    eq(await p.evaluate(() => !!el.ui.saver), true, "the screensaver may come on again");
+    await p.evaluate(() => el.stopSaver());
+    // a reminder likewise
+    await p.evaluate(() => window.remCb({ summary: "Dentist", message: "Today at 4:00 PM", members: [] })); await wait(p, 300);
+    eq(await p.S(".remcard").count(), 1, "reminder pop-up up");
+    await wait(p, 21 * 60000);
+    eq(await p.S(".remcard").count(), 0, "closed after 20 minutes");
+    // the timeout is a setting; 0 means never
+    await p.evaluate(() => { D.settings.popup_timeout = 0; push(); }); await wait(p, 300);
+    await p.evaluate(() => window.remCb({ summary: "Piano", message: "Today at 5:00 PM", members: [] })); await wait(p, 300);
+    await wait(p, 90 * 60000);
+    eq(await p.S(".remcard").count(), 1, "0 = never: still waiting after an hour and a half");
+    await p.evaluate(() => { D.settings.popup_timeout = 2; push(); }); await wait(p, 3 * 60000);
+    eq(await p.S(".remcard").count(), 0, "2 minutes: gone");
+    eq(await p.evaluate(() => { el.ui.tab = "settings"; el.ui.setupTab = "weather"; el.render(); return el.shadowRoot.querySelector('input[data-key="popup_timeout"]')?.value; }), "2", "the setting is in Setup → Weather");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);

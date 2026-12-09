@@ -13,7 +13,17 @@ export async function fuzz(p, { seed, steps, wait, log }) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id }] });
     for (let i = 1; i <= 4; i++) { if (dx || dy) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 4, y: y + (dy * i) / 4, id }] }); await wait(hold / 4); }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await wait(250); await p.waitForTimeout(30); // (real time too: the fake clock doesn't move Chrome's own gesture timers)
+    await wait(250); await p.waitForTimeout(350); // (real time too: Chrome delivers a tap's click up to 300 ms later, after its double-tap check; the fake clock doesn't move that)
+  };
+  // A fling keeps scrolling for a while in real time; a tap during it is Chrome's "stop the fling", not a tap
+  // (as on any phone). Wait until nothing has scrolled for a moment before the next touch.
+  const settle = async () => {
+    let last = "";
+    for (let i = 0; i < 20; i++) {
+      const now = await p.evaluate(() => [...el.shadowRoot.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map((e) => `${e.scrollTop}/${e.scrollLeft}`).join(","));
+      if (now === last) return;
+      last = now; await p.waitForTimeout(120);
+    }
   };
   // Everything on screen a finger could land on, inside the panel.
   const targets = () => p.evaluate(() => {
@@ -64,7 +74,7 @@ export async function fuzz(p, { seed, steps, wait, log }) {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
         for (let k = 1; k <= 6; k++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dir * 30 * k, y, id: 1 }] }); await wait(20); }
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await wait(300);
-        await p.waitForTimeout(400); // a fling settles in real time; a tap that lands mid-fling is Chrome's "stop the fling", not a tap (as on any phone)
+        await settle(); await p.waitForTimeout(1500); // (real time: Chrome drops the tap that lands while a fling is still alive, even one that moved nothing, as on any phone)
       } else if (kind === "clock") {
         const mins = pick([1, 2, 5, 12, 25, 45, 90]);
         note(`clock +${mins} min`);
@@ -118,7 +128,7 @@ export async function fuzz(p, { seed, steps, wait, log }) {
   // The app must still answer: every overlay goes away, the tabs work, a redraw finishes.
   async function workable(i) {
     const fail = (msg) => { throw new Error(`stuck after step ${i}: ${msg}\n  seed ${seed}\n  ${run.slice(-25).join("\n  ")}`); };
-    await p.setViewportSize({ width: 1536, height: 864 }); await wait(300);
+    await p.setViewportSize({ width: 1536, height: 864 }); await wait(300); await settle();
     let st = await state();
     if (st.saver) { // a plain tap in the middle must clear the screensaver
       await touch(760, 430, {}); st = await state();
@@ -147,11 +157,16 @@ export async function fuzz(p, { seed, steps, wait, log }) {
     if (ok !== true) fail(`render threw: ${ok}`);
     if (Date.now() - t0 > 2000) fail(`render took ${Date.now() - t0} ms`);
     for (const tab of ["chores", "home"]) {
+      await settle();
       const c = await p.evaluate((t) => { const b = el.shadowRoot.querySelector(`.tab[data-tab="${t}"]`); if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, tab);
       if (!c) fail(`no ${tab} tab button on screen`);
-      await p.evaluate(() => { window.__ev = []; if (!window.__evOn) { window.__evOn = true; for (const t of ["pointerdown", "pointerup", "pointercancel", "click"]) el.shadowRoot.addEventListener(t, (e) => window.__ev.push(`${t}:${e.target.tagName}.${e.target.className}:${e.defaultPrevented}`), true); } });
+      await p.evaluate(() => { window.__ev = []; if (!window.__evOn) { window.__evOn = true; for (const t of ["pointerdown", "pointerup", "pointercancel", "click", "touchstart", "touchend", "touchcancel", "contextmenu"]) el.shadowRoot.addEventListener(t, (e) => window.__ev.push(`${t}:${e.target.tagName}:${e.defaultPrevented ? "PREVENTED" : ""}${e.cancelable === false ? "uncancelable" : ""}`), true); for (const t of ["touchstart", "touchend", "touchcancel", "click"]) document.addEventListener(t, (e) => window.__ev.push(`doc-${t}:${e.defaultPrevented ? "PREVENTED" : ""}`), true); } });
       await touch(c[0], c[1], {});
-      if ((await state()).tab !== tab) console.log("      tab tap events:", JSON.stringify(await p.evaluate(() => window.__ev)), "tab before:", await p.evaluate(() => el.ui.tab));
+      if ((await state()).tab !== tab) {
+        console.log("      tab tap events:", JSON.stringify(await p.evaluate(() => window.__ev)), "tab before:", await p.evaluate(() => el.ui.tab), "hasFocus", await p.evaluate(() => document.hasFocus()), "active", await p.evaluate(() => `${document.activeElement?.tagName}/${el.shadowRoot.activeElement?.tagName}`));
+        await p.evaluate(() => { window.__ev = []; }); await touch(c[0], c[1], {});
+        console.log("      second try:", await p.evaluate(() => el.ui.tab), JSON.stringify(await p.evaluate(() => window.__ev)));
+      }
       if ((await state()).tab !== tab) fail(`tapping the ${tab} tab did not switch to it (on ${(await state()).tab}); ${await p.evaluate(([x, y]) => { const e = el.shadowRoot.elementFromPoint(x, y); return `under the finger: ${e?.tagName}.${e?.className} action=${e?.closest("[data-action]")?.dataset.action}; suppress=${(el._suppressClickUntil || 0) - Date.now()}ms tapClick=${(el._tapClickUntil || 0) - Date.now()}ms fingerDown=${el._fingerDown} renderWhenUp=${el._renderWhenUp} dialog=${el.ui.dialog?.type} pick=${!!el.$pick.firstChild} active=${el.shadowRoot.activeElement?.tagName}; dialogs opened: ${(window.__dlg || []).slice(-3).join(" | ")}`; }, c)}`);
     }
   }

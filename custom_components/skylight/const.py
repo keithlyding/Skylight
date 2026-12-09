@@ -3,7 +3,7 @@
 DOMAIN = "skylight"  # internal id; kept so existing installs, data and entity ids carry on
 DEFAULT_APP_NAME = "Lyding Strike"
 APP_NAME_MAX = 40
-VERSION = "1.73.1"
+VERSION = "1.74.0"
 
 STORAGE_KEY = "skylight.data"
 STORAGE_VERSION = 1
@@ -83,6 +83,7 @@ DEFAULT_DATA = {
         "mealie_entry": None,
         "info_on_today": True,
         "weather_alerts": True,
+        "popup_timeout": 20,  # minutes before an alert or reminder pop-up nobody tapped closes by itself (0 = never)
         # Weather alert types (see ALERT_TYPES in the panel) that don't pop up or show in the banner.
         "alert_hide": [],
         # Phones (notify.mobile_app_*) that get reminders: {service: {"mode": "off"|"all"|"members", "members": [...]}}

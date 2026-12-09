@@ -1,6 +1,6 @@
 /* Skylight panel: weather tab, alerts and hints (methods mixed into SkylightPanel). */
 
-import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.73.1";
+import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.74.0";
 
 export class WeatherView {
 
@@ -75,6 +75,7 @@ export class WeatherView {
     if (!fresh.length) return;
     fresh.forEach((a) => popped.add(a.id));
     this.ui.alertPop = [...new Set([...(this.ui.alertPop || []), ...fresh.map((a) => a.id)])];
+    this.ui.alertPopAt = Date.now();
     if (this.ui.saver) this.stopSaver();
     this._lastActivity = Date.now();
     if (this.settings.alert_sound !== false) this._chime();

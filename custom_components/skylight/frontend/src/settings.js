@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.73.1";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.73.1";
-import { MLB_TEAMS } from "./mlb.js?v=1.73.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.74.0";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.74.0";
+import { MLB_TEAMS } from "./mlb.js?v=1.74.0";
 
 export class SettingsView {
 
@@ -487,6 +487,8 @@ ${this.renderDiagCard()}
           ${[["severe", "Severe & extreme (warnings)"], ["extreme", "Extreme only"], ["all", "All alerts, including advisories"], ["off", "Off (banner only)"]].map(([v, l]) => `<option value="${v}" ${(s.alert_popup || "severe") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         ${s.weather_alerts !== false ? `<p class="hint" style="margin-bottom:4px">Alert types to pop up and show in the banner (the Weather tab always lists every alert):</p>
         <div class="daypick alerttypes">${[...ALERT_TYPES.map(([k]) => k), "other"].map((k) => `<label class="daychip"><input type="checkbox" data-change="alert-type" data-type="${k}" ${(s.alert_hide || []).includes(k) ? "" : "checked"}><span>${ALERT_TYPE_LABELS[k]}</span></label>`).join("")}</div>` : ""}
+        <label class="inline">Pop-ups close by themselves after (minutes, 0 = never) <input type="number" min="0" max="720" value="${Number(s.popup_timeout ?? 20)}" data-change="setting" data-key="popup_timeout"></label>
+        <p class="hint">Alert and reminder pop-ups nobody taps OK on close after this long, so an untouched pop-up can't keep the screen lit for hours. A closed alert stays in the banner and on the Weather tab.</p>
         <label class="inline">Chime with alert pop-ups <span><button type="button" data-action="chime-test" title="Play the chime on this screen">🔔 Test</button> <input type="checkbox" ${s.alert_sound !== false ? "checked" : ""} data-change="setting" data-key="alert_sound"></span></label>
         <label class="inline">Rain-soon, air quality, comparisons (Open-Meteo, free) <input type="checkbox" ${s.weather_extra !== false ? "checked" : ""} data-change="setting" data-key="weather_extra"></label>
         <label class="inline">Weather tips on the Today screen <input type="checkbox" ${s.weather_hints !== false ? "checked" : ""} data-change="setting" data-key="weather_hints"></label>
@@ -589,18 +591,23 @@ ${this.renderDiagCard()}
     if (cfg.mode === "members" && !(r.members || []).some((m) => (cfg.members || []).includes(m))) return;
     const same = (a, b) => a.summary === b.summary && (a.start || "") === (b.start || "");
     if ((this.ui.reminderPop || []).some((p) => same(p, r))) return; // the same event again (another calendar, a reconnect)
-    this.ui.reminderPop = [...(this.ui.reminderPop || []), r];
+    this.ui.reminderPop = [...(this.ui.reminderPop || []), { ...r, shownAt: Date.now() }];
     diag("reminder", r.summary);
     if (this.ui.saver) this.stopSaver(); // and _checkIdle won't start it again while the pop-up waits for OK
     this._lastActivity = Date.now();
     if (this.settings.alert_sound !== false) this._chime();
     this.render();
   }
-  // The event is over: its pop-up closes by itself (and the screensaver may come back).
+  // The event is over, or nobody tapped OK for the pop-up timeout (Setup → Weather): the pop-up closes by itself
+  // (and the screensaver may come back). An alert that times out counts as seen: it stays in the banner.
   _expireReminders(now = new Date()) {
+    const mins = Number(this.settings.popup_timeout ?? 20), limit = mins > 0 ? mins * 60000 : Infinity;
+    if (this.ui.alertPop?.length && now.getTime() - (this.ui.alertPopAt || now.getTime()) >= limit) {
+      diag("popup", "alert timed out"); this._markAlertsSeen(this.ui.alertPop); this.ui.alertPop = null; this.render();
+    }
     const pops = this.ui.reminderPop || [];
     if (!pops.length) return;
-    const over = (r) => { const t = Date.parse(r.end || ""); return !Number.isNaN(t) && t <= now.getTime(); };
+    const over = (r) => { const t = Date.parse(r.end || ""); return (!Number.isNaN(t) && t <= now.getTime()) || now.getTime() - (r.shownAt || now.getTime()) >= limit; };
     const keep = pops.filter((r) => !over(r));
     if (keep.length === pops.length) return;
     this.ui.reminderPop = keep;
