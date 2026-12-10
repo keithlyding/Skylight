@@ -1647,6 +1647,10 @@ const SCENARIOS = {
     await p.evaluate(() => el._onConnLost()); await wait(p, 11000);
     eq(await p.S(".connbar").count(), 1, "banner after 10 s");
     check((await text(p.S(".connbar button")))[0].includes("Reload"), "with a readable Reload button");
+    // its tap runs on the finger lifting, like a chore tick: no browser click needed
+    await p.evaluate(() => { const b = el.shadowRoot.querySelector(".connbar button"); const r = b.getBoundingClientRect(); const o = { bubbles: true, composed: true, isPrimary: true, pointerId: 7, pointerType: "touch", clientX: r.left + 5, clientY: r.top + 5 }; b.dispatchEvent(new PointerEvent("pointerdown", o)); window.dispatchEvent(new PointerEvent("pointerup", o)); });
+    await wait(p, 100);
+    eq(await p.evaluate(() => window.RELOADS), 1, "the Reload button reloads on the finger lifting"); await p.evaluate(() => { window.RELOADS = 0; });
     await wait(p, 4 * 60000);
     eq(await p.evaluate(() => window.RELOADS), 0, "no reload in the first five minutes");
     await wait(p, 90000);
