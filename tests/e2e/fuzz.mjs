@@ -125,6 +125,10 @@ export async function fuzz(p, { seed, steps, wait, log }) {
   await workable(steps);
   return run;
 
+  // What a finger would land on at the middle of the first element matching `sel` (for the failure message).
+  function onTop(sel) {
+    return p.evaluate((sel) => { const b = el.shadowRoot.querySelector(sel); if (!b) return "nothing matches"; const r = b.getBoundingClientRect(); const t = el.shadowRoot.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t ? `${t.tagName.toLowerCase()}.${t.className}`.slice(0, 80) : "nothing"; }, sel);
+  }
   // The app must still answer: every overlay goes away, the tabs work, a redraw finishes.
   async function workable(i) {
     const fail = (msg) => { throw new Error(`stuck after step ${i}: ${msg}\n  seed ${seed}\n  ${run.slice(-25).join("\n  ")}`); };
@@ -137,14 +141,7 @@ export async function fuzz(p, { seed, steps, wait, log }) {
     for (let k = 0; k < 4 && (await state()).pick; k++) { await p.keyboard.press("Escape"); await wait(200); }
     if ((await state()).pick) { const c = await p.evaluate(() => { const b = el.shadowRoot.querySelector('[data-pick="close"]'); const r = b?.getBoundingClientRect(); return r ? [r.left + r.width / 2, r.top + r.height / 2] : null; }); if (c) await touch(c[0], c[1], {}); }
     if ((await state()).pick) fail("the pick list did not close");
-    for (let k = 0; k < 3 && (await state()).dialog; k++) {
-      const c = await p.evaluate(() => { const b = el.shadowRoot.querySelector('#dialog [data-action="close"], #dialog [data-action="pin-cancel"], #dialog .backdrop'); if (!b) return null; const r = b.getBoundingClientRect(); return b.classList.contains("backdrop") ? [4, r.top + 4] : [r.left + r.width / 2, r.top + r.height / 2]; });
-      if (c) await touch(c[0], c[1], {}); else await p.keyboard.press("Escape");
-      await wait(300);
-    }
-    st = await state();
-    if (st.dialog) fail(`the "${st.dialog}" dialog did not close`);
-    if (st.cook) { await p.evaluate(() => el.closeCook()); await wait(200); }
+    // Pop-ups sit above everything but the screensaver, so they go first: a person taps OK before reaching the editor underneath.
     for (const pop of ["reminder-dismiss", "alert-dismiss"]) {
       for (let k = 0; k < 4 && (await p.evaluate((a) => !!el.shadowRoot.querySelector(`[data-action="${a}"]`), pop)); k++) {
         const c = await p.evaluate((a) => { const r = el.shadowRoot.querySelector(`[data-action="${a}"]`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, pop);
@@ -152,6 +149,14 @@ export async function fuzz(p, { seed, steps, wait, log }) {
       }
     }
     if (await p.evaluate(() => !!el.shadowRoot.querySelector(".alertpop"))) fail("a pop-up did not close on OK");
+    for (let k = 0; k < 3 && (await state()).dialog; k++) {
+      const c = await p.evaluate(() => { const b = el.shadowRoot.querySelector('#dialog [data-action="close"], #dialog [data-action="pin-cancel"], #dialog .backdrop'); if (!b) return null; const r = b.getBoundingClientRect(); return b.classList.contains("backdrop") ? [4, r.top + 4] : [r.left + r.width / 2, r.top + r.height / 2]; });
+      if (c) await touch(c[0], c[1], {}); else await p.keyboard.press("Escape");
+      await wait(300);
+    }
+    st = await state();
+    if (st.dialog) fail(`the "${st.dialog}" dialog did not close; on top at its close button: ${await onTop('#dialog [data-action="close"], #dialog [data-action="pin-cancel"], #dialog .backdrop')}`);
+    if (st.cook) { await p.evaluate(() => el.closeCook()); await wait(200); }
     const t0 = Date.now();
     const ok = await p.evaluate(() => { try { el.render(); return true; } catch (e) { return String(e); } });
     if (ok !== true) fail(`render threw: ${ok}`);
