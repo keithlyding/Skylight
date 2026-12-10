@@ -98,7 +98,7 @@ async def _mealie_http(hass: HomeAssistant, method: str, path: str, json: Any = 
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    for cmd in (ws_info, ws_week, ws_recipes, ws_recipe, ws_set, ws_remove, ws_move, ws_import, ws_browse, ws_organizers, ws_cook, ws_delete_recipe, ws_save_recipe):
+    for cmd in (ws_info, ws_week, ws_recipes, ws_recipe, ws_set, ws_servings, ws_remove, ws_move, ws_update_note, ws_import, ws_browse, ws_organizers, ws_cook, ws_delete_recipe, ws_save_recipe):
         websocket_api.async_register_command(hass, cmd)
     hass.http.register_view(MealieImageView())
 
@@ -143,8 +143,16 @@ async def ws_week(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
             "title": m.get("title") or "",
             "text": m.get("description") or "",
             "recipe": _recipe(hass, m.get("recipe"), connection.refresh_token_id),
+            "servings": _planned_servings(hass, m.get("mealplan_id")),
         })
     connection.send_result(msg["id"], meals)
+
+
+def _planned_servings(hass: HomeAssistant, plan_id: Any) -> float | None:
+    """How many servings a planned meal is to be made for (set when it was added), if any."""
+    store = hass.data.get(DOMAIN, {}).get("store")
+    row = (store.data.get("meal_servings") or {}).get(str(plan_id)) if store and plan_id is not None else None
+    return row.get("servings") if isinstance(row, dict) else None
 
 
 def parse_query(query: str) -> tuple[list[str], list[str]]:
@@ -204,11 +212,35 @@ def _summary_as_service(r: dict[str, Any]) -> dict[str, Any]:
 ALL_RECIPES_CACHE = f"{DOMAIN}_mealie_all"
 
 
+async def _newest(hass: HomeAssistant) -> tuple[Any, Any]:
+    """(how many recipes, the newest one's id): changes the moment a recipe is added or removed."""
+    data = await _mealie_json(hass, "api/recipes", {"page": 1, "perPage": 1, "orderBy": "created_at", "orderDirection": "desc"})
+    if not isinstance(data, dict):
+        return None, None
+    items = data.get("items") or []
+    return data.get("total"), items[0].get("id") if items else None
+
+
 async def _all_recipes(hass: HomeAssistant) -> list[dict]:
-    """Every recipe summary, read page by page (newer Mealie versions cap a page), cached for 5 minutes."""
+    """Every recipe summary, read page by page (newer Mealie versions cap a page), cached for 5 minutes.
+    A recipe added from a phone (Mealie's share shortcut) must be searchable at once, so a cached list is
+    checked against the newest recipe and the count (one small request, at most every 10 s)."""
     hit = hass.data.get(ALL_RECIPES_CACHE)
-    if hit and time.monotonic() - hit[0] < 300:
-        return hit[1]
+    now = time.monotonic()
+    if hit and now - hit[0] < 300:
+        if now - hit[2] < 10:
+            return hit[1]
+        try:
+            sig = await _newest(hass)
+        except MealieError:
+            return hit[1]
+        if sig == hit[3]:
+            hass.data[ALL_RECIPES_CACHE] = (hit[0], hit[1], now, sig)
+            return hit[1]
+    try:
+        sig = await _newest(hass)
+    except MealieError:
+        sig = (None, None)
     items: list[dict] = []
     page = 1
     while page <= 50:  # 10,000 recipes is plenty
@@ -219,7 +251,7 @@ async def _all_recipes(hass: HomeAssistant) -> list[dict]:
         if not batch or len(batch) < 200 or (isinstance(pages, int) and page >= pages):
             break
         page += 1
-    hass.data[ALL_RECIPES_CACHE] = (time.monotonic(), items)
+    hass.data[ALL_RECIPES_CACHE] = (time.monotonic(), items, time.monotonic(), sig)
     return items
 
 
@@ -288,6 +320,7 @@ async def ws_recipe(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         vol.Optional("note_title"): str,
         vol.Optional("note_text"): str,
         vol.Optional("random", default=False): bool,
+        vol.Optional("servings"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.5, max=200))),
     }
 )
 @websocket_api.async_response
@@ -308,15 +341,40 @@ async def ws_set(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
             connection.send_error(msg["id"], "invalid", "Pick a recipe or type a note")
             return
     types = SLOT_TYPES[msg["slot"]]
+    servings = msg.get("servings")
+    res = None
     for i, entry_type in enumerate(types[:2]):
         try:
-            await _service(hass, service, {**base, "entry_type": entry_type}, response=False)
+            # (the new entry's id is only needed, and only asked for, to remember its servings)
+            res = await _service(hass, service, {**base, "entry_type": entry_type}, response=bool(servings))
             break
         except MealieError as err:
             # Mealie < 3.7 has no "snack" type; fall back to "side".
             if i == 0 and len(types) > 1 and isinstance(err.__cause__, ServiceValidationError):
                 continue
             raise
+    plan_id = ((res or {}).get("mealplan") or {}).get("mealplan_id") if isinstance(res, dict) else None
+    if servings and plan_id is not None:
+        await hass.data[DOMAIN]["store"].async_set_meal_servings(str(plan_id), msg["date"], servings)
+    connection.send_result(msg["id"], {"mealplan_id": plan_id})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "skylight/mealie/servings",
+    vol.Required("mealplan_id"): int,
+    vol.Required("date"): str,
+    vol.Required("servings"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.5, max=200))),
+})
+@websocket_api.async_response
+@_wrap
+async def ws_servings(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Change (or clear, with None) how many servings a planned meal is to be made for."""
+    try:
+        date.fromisoformat(msg["date"])
+    except ValueError:
+        connection.send_error(msg["id"], "invalid", "Bad date")
+        return
+    await hass.data[DOMAIN]["store"].async_set_meal_servings(str(msg["mealplan_id"]), msg["date"], msg["servings"])
     connection.send_result(msg["id"])
 
 
@@ -357,7 +415,13 @@ async def ws_move(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         raise MealieError("Mealie didn't return that meal")
     types = SLOT_TYPES[msg["slot"]]
     entry_type = current.get("entryType") if current.get("entryType") in types else types[0]
-    body = {**current, "date": msg["date"], "entryType": entry_type}
+    await _put_plan(hass, path, {**current, "date": msg["date"], "entryType": entry_type}, "move the meal")
+    connection.send_result(msg["id"])
+
+
+async def _put_plan(hass: HomeAssistant, path: str, body: dict[str, Any], what: str) -> None:
+    """Write a whole meal-plan entry back (Mealie has no partial update for them)."""
+    body = dict(body)
     body.pop("recipe", None)  # the API wants recipeId; the nested recipe is read-only
     entry = _entry(hass)
     session = async_get_clientsession(hass, verify_ssl=entry.data.get("verify_ssl", True))
@@ -365,9 +429,30 @@ async def ws_move(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         async with session.put(f"{entry.data['host'].rstrip('/')}/{path}", json=body, timeout=TIMEOUT,
                                headers={"Authorization": f"Bearer {entry.data['api_token']}"}) as resp:
             if resp.status >= 400:
-                raise MealieError(f"Mealie refused to move the meal (HTTP {resp.status})")
+                raise MealieError(f"Mealie refused to {what} (HTTP {resp.status})")
     except (aiohttp.ClientError, TimeoutError) as err:
         raise MealieError(f"Cannot reach Mealie: {err}") from err
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "skylight/mealie/update_note",
+    vol.Required("mealplan_id"): int,
+    vol.Required("title"): str,
+    vol.Optional("text", default=""): str,
+})
+@websocket_api.async_response
+@_wrap
+async def ws_update_note(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Change a note on the meal plan ("Leftovers", "Eat out") in place."""
+    title = msg["title"].strip()
+    if not title:
+        connection.send_error(msg["id"], "invalid", "The note needs some text")
+        return
+    path = f"api/households/mealplans/{msg['mealplan_id']}"
+    current = await _mealie_json(hass, path)
+    if not isinstance(current, dict):
+        raise MealieError("Mealie didn't return that meal")
+    await _put_plan(hass, path, {**current, "title": title, "text": msg["text"].strip()}, "change the note")
     connection.send_result(msg["id"])
 
 
@@ -407,7 +492,7 @@ def _card(hass: HomeAssistant, r: dict[str, Any], token_id: str | None) -> dict[
     rid = r.get("id")
     return {
         "id": rid, "name": r.get("name"), "slug": r.get("slug"), "description": r.get("description") or "",
-        "total_time": _time(r.get("totalTime")), "rating": r.get("rating"),
+        "total_time": _time(r.get("totalTime")), "rating": r.get("rating"), "added": r.get("createdAt") or r.get("dateAdded"),
         "categories": [c.get("name") for c in r.get("recipeCategory") or [] if c.get("name")],
         "image": _sign(hass, f"/api/skylight/mealie/image/{rid}", token_id) if rid and r.get("image") is not False else None,
     }
@@ -528,11 +613,17 @@ async def ws_cook(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         food, unit = _food(i.get("food")), _unit(i.get("unit"))
         if qty and not food and not unit and note:  # "2 limes" typed in the editor: the text is the thing to scale
             food, note = note, ""
+        unit_plural, food_plural = _unit(i.get("unit"), True), _food(i.get("food"), True) if i.get("food") else food
         scalable = not no_amounts and qty is not None and qty > 0 and bool(food or unit)
+        if not scalable:
+            # A recipe imported from a website keeps its amounts as plain text ("1 1/2 cups flour", amounts
+            # switched off in Mealie): read the number off the front so the servings buttons scale it too.
+            t_qty, rest = split_amount(text)
+            if t_qty and rest:
+                scalable, qty, unit, unit_plural, food, food_plural, note = True, t_qty, "", "", rest, rest, ""
         ingredients.append({
             "section": (i.get("title") or "").strip(), "text": text, "scalable": scalable, "qty": qty if scalable else None,
-            "unit": unit, "unit_plural": _unit(i.get("unit"), True),
-            "food": food, "food_plural": _food(i.get("food"), True) if i.get("food") else food, "note": note,
+            "unit": unit, "unit_plural": unit_plural, "food": food, "food_plural": food_plural, "note": note,
         })
     steps = [{"section": (s.get("title") or "").strip(), "text": (s.get("text") or "").strip()}
              for s in r.get("recipeInstructions") or [] if (s.get("text") or "").strip()]

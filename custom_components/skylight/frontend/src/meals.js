@@ -1,10 +1,10 @@
 /* Skylight panel: meals, Mealie and cook mode (methods mixed into SkylightPanel). */
 
-import { PANEL_VERSION, MEAL_SLOTS, ymd, parseYmd, addDays, sameDay, esc } from "./helpers.js?v=1.75.0";
+import { PANEL_VERSION, MEAL_SLOTS, ymd, parseYmd, addDays, sameDay, esc } from "./helpers.js?v=1.76.0";
 
 const COOK_IDLE_MS = 60 * 60000; // cook mode asks "Still cooking?" after an hour without a touch
 const COOK_ASK_MS = 60000; // and a minute later, with no answer, the screensaver comes on over the recipe
-import { keepAwake } from "./wake.js?v=1.75.0";
+import { keepAwake } from "./wake.js?v=1.76.0";
 
 export class MealsView {
   async _loadMealie() {
@@ -26,7 +26,7 @@ export class MealsView {
   openMealieDialog(date, slot) {
     const label = MEAL_SLOTS.find((x) => x[0] === slot);
     const dlg = {
-      type: "mealie", date, slot, results: null, loading: false, query: "",
+      type: "mealie", date, slot, results: null, loading: false, query: "", recent: null, editNote: null,
       html: () => {
         const current = this.mealieFor(date, slot);
         const synced = this.syncedMeals(parseYmd(date), slot);
@@ -34,15 +34,13 @@ export class MealsView {
         <h2>${label[2]} ${label[1]} · ${parseYmd(date).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}</h2>
         <div class="label">Planned${current.length > 1 ? ` (${current.length})` : ""}</div>
         ${current.length || synced.length ? "" : `<p class="hint">Nothing planned yet. Search below, or tap 🎲 for a random recipe.</p>`}
-        ${current.map((m) => `<div class="mplan planned">
-            ${m.recipe?.image ? `<img src="${m.recipe.image}" alt="">` : `<span class="noimg">📝</span>`}
-            <div class="grow" ${m.recipe ? `data-action="view-recipe" data-recipe="${esc(m.recipe.id)}"` : ""}><b>✓ ${esc(this.mealieName(m))}</b>${m.recipe ? `<small>View recipe ›</small>` : m.text ? `<small>${esc(m.text)}</small>` : ""}</div>
-            <button class="mv" data-action="mealie-move-pick" data-meal="${m.id}" title="Move to another day or meal">📅 Move</button>
-            <button class="x" data-action="mealie-remove" data-meal="${m.id}" aria-label="Remove">✕</button></div>`).join("")}
+        ${current.map((m) => this._plannedRowHtml(m, dlg)).join("")}
         ${synced.map((e) => `<div class="syncedrow">📅 <b>${esc(this.mealTitle(e))}</b> <small>from ${esc(this.entityName(e.entity))}</small></div>`).join("")}
         <div class="label" style="margin-top:14px">${current.length ? "Add another recipe" : "Add a recipe"}</div>
         <div class="additem"><input id="mealie-q" type="search" placeholder="Type to search your recipes…" value="${esc(dlg.query)}" data-input="mealie-type" data-enter="mealie-search" data-autofocus><button data-action="mealie-search">Search</button><button data-action="mealie-random" title="Random recipe">🎲</button></div>
+        <label class="mservadd">🍽 Make it for <input id="mealie-serv" type="number" min="1" max="200" step="1" inputmode="numeric" placeholder="as written"> servings <small>(leave empty for the recipe as written; cook mode scales to this)</small></label>
         <div class="rgrid" id="mealie-results">${this._mealieResultsHtml(dlg)}</div>
+        <div id="mealie-recent">${this._mealieRecentHtml(dlg)}</div>
         <details><summary>More options</summary>
           <div class="additem"><input id="mealie-note" placeholder="Just a note, e.g. Leftovers / Eat out" data-enter="mealie-note"><button data-action="mealie-note">Add note</button></div>
           <div class="additem"><input id="mealie-url" placeholder="Import recipe from a website URL"><button data-action="mealie-import">Import &amp; add</button></div>
@@ -51,6 +49,43 @@ export class MealsView {
       },
     };
     this._openDialog(dlg);
+    this._mealieRecent(dlg);
+  }
+  _servWord(n) { return `${Math.round(n * 10) / 10} serving${n === 1 ? "" : "s"}`; }
+  // One planned meal in the day dialog: a recipe (open it, servings to make, move, remove) or a note (edit it).
+  _plannedRowHtml(m, dlg) {
+    if (dlg.editNote === m.id) {
+      return `<div class="mplan planned noteedit"><span class="noimg">📝</span>
+        <div class="grow"><input id="mn-title" value="${esc(m.title || "")}" placeholder="Note" data-enter="mealie-note-save"><input id="mn-text" value="${esc(m.text || "")}" placeholder="Details (optional)" data-enter="mealie-note-save"></div>
+        <button data-action="mealie-note-cancel">Cancel</button><button class="primary" data-action="mealie-note-save" data-meal="${m.id}">Save</button></div>`;
+    }
+    const serv = m.recipe ? `<label class="mservrow" title="How many servings to make">🍽 <input type="number" min="1" max="200" step="1" inputmode="numeric" placeholder="as written" value="${m.servings ? esc(String(m.servings)) : ""}" data-change="mealie-serv-set" data-meal="${m.id}"></label>` : "";
+    return `<div class="mplan planned">
+      ${m.recipe?.image ? `<img src="${m.recipe.image}" alt="">` : `<span class="noimg">📝</span>`}
+      <div class="grow" ${m.recipe ? `data-action="view-recipe" data-recipe="${esc(m.recipe.id)}" data-serv="${m.servings || ""}"` : `data-action="mealie-note-edit" data-meal="${m.id}"`}><b>✓ ${esc(this.mealieName(m))}</b>${m.recipe ? `<small>${m.servings ? `Making ${this._servWord(m.servings)} · ` : ""}View recipe ›</small>` : `<small>${m.text ? `${esc(m.text)} · ` : ""}Tap to edit</small>`}</div>
+      ${serv}
+      ${m.recipe ? "" : `<button class="mv" data-action="mealie-note-edit" data-meal="${m.id}" title="Change the note">✏️ Edit</button>`}
+      <button class="mv" data-action="mealie-move-pick" data-meal="${m.id}" title="Move to another day or meal">📅 Move</button>
+      <button class="x" data-action="mealie-remove" data-meal="${m.id}" aria-label="Remove">✕</button></div>`;
+  }
+  // The newest recipes in Mealie, shown before anything is searched: a recipe just sent from a phone
+  // (Mealie's share shortcut) is right there with how long ago it arrived, so it's clear it made it in.
+  async _mealieRecent(dlg) {
+    try {
+      const r = await this._hass.callWS({ type: "skylight/mealie/browse", sort: "new", page: 1 });
+      dlg.recent = (r?.items || []).slice(0, 6);
+    } catch (e) { dlg.recent = []; }
+    if (this.ui.dialog === dlg) this._mealieResultsRedraw(dlg);
+  }
+  _agoText(iso) {
+    const t = Date.parse(iso || "");
+    if (!t) return "";
+    const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+    if (min < 1) return "just now";
+    if (min < 60) return `${min} min ago`;
+    if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+    const d = Math.round(min / 1440);
+    return d < 14 ? `${d} day${d === 1 ? "" : "s"} ago` : new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
   // The results grid alone: redrawn as you type, so the box you're typing in is never replaced.
@@ -62,9 +97,19 @@ export class MealsView {
             ${r.image ? `<img src="${r.image}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ""}<span>${esc(r.name)}</span></button>`).join("")
       || `<p class="hint">No recipes match "${esc(dlg.query)}".</p>`;
   }
+  // Before anything is searched: the newest recipes (see _mealieRecent).
+  _mealieRecentHtml(dlg) {
+    if (dlg.results || dlg.loading || !dlg.recent?.length) return "";
+    return `<div class="label">Just added to Mealie</div><div class="rgrid">${dlg.recent.map((r) => `
+          <button class="rcardmini" data-action="mealie-add" data-recipe="${esc(r.id)}">
+            ${r.image ? `<img src="${r.image}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ""}<span>${esc(r.name)}${r.added ? `<small class="ago">added ${esc(this._agoText(r.added))}</small>` : ""}</span></button>`).join("")}</div>`;
+  }
   _mealieResultsRedraw(dlg) {
+    if (this.ui.dialog !== dlg) return;
     const box = this.shadowRoot.getElementById("mealie-results");
-    if (box && this.ui.dialog === dlg) box.innerHTML = this._mealieResultsHtml(dlg);
+    if (box) box.innerHTML = this._mealieResultsHtml(dlg);
+    const recent = this.shadowRoot.getElementById("mealie-recent");
+    if (recent) recent.innerHTML = this._mealieRecentHtml(dlg);
   }
 
   // Live search as you type (a short pause), with stale replies dropped so an older, slower answer never
@@ -97,10 +142,39 @@ export class MealsView {
   // Add to the plan; the dialog stays open so another recipe can be added to the same meal.
   async _mealieSet(extra) {
     const dlg = this.ui.dialog;
-    await this._ws({ type: "skylight/mealie/set", date: dlg.date, slot: dlg.slot, ...extra });
+    const serv = Number(this.shadowRoot.getElementById("mealie-serv")?.value || 0);
+    const servings = !extra.note_title && serv > 0 ? serv : undefined;
+    await this._ws({ type: "skylight/mealie/set", date: dlg.date, slot: dlg.slot, ...extra, ...(servings ? { servings } : {}) });
     await this._reloadMealie();
-    if (this.ui.dialog === dlg) { dlg.query = ""; dlg.results = null; this.renderDialog(); }
-    this._toast(extra.random ? "Random recipe added" : "Added to the plan");
+    if (this.ui.dialog === dlg) {
+      dlg.query = ""; dlg.results = null;
+      const q = this.shadowRoot.getElementById("mealie-q"); if (q) q.value = "";
+      const n = this.shadowRoot.getElementById("mealie-note"); if (n && extra.note_title) { n.value = ""; n.defaultValue = ""; }
+      this.renderDialog();
+    }
+    this._toast(`${extra.random ? "Random recipe added" : extra.note_title ? "Note added" : "Added to the plan"}${servings ? ` for ${this._servWord(servings)}` : ""}`);
+  }
+  async _mealieNoteSave(id) {
+    const dlg = this.ui.dialog;
+    const title = this.shadowRoot.getElementById("mn-title")?.value.trim() || "";
+    const text = this.shadowRoot.getElementById("mn-text")?.value.trim() || "";
+    if (!title) { this._toast("Type a note first"); return; }
+    try { await this._ws({ type: "skylight/mealie/update_note", mealplan_id: Number(id), title, text }); }
+    catch (e) { return; } // _ws showed the error; the typing stays
+    await this._reloadMealie();
+    if (this.ui.dialog === dlg) { dlg.editNote = null; this.renderDialog(); }
+    this._toast("Note saved");
+  }
+  async _mealieServSet(el) {
+    const meal = this.mealieMeals.find((m) => String(m.id) === String(el.dataset.meal));
+    if (!meal) return;
+    const n = Number(el.value || 0);
+    const servings = n > 0 ? Math.min(200, n) : null;
+    await this._ws({ type: "skylight/mealie/servings", mealplan_id: Number(meal.id), date: meal.date, servings });
+    meal.servings = servings; this._todayMeals = null;
+    if (this.ui.dialog?.type === "mealie") this.renderDialog();
+    if (this.ui.tab === "meals") this.render();
+    this._toast(servings ? `Making ${this._servWord(servings)}` : "Back to the recipe as written");
   }
 
   // ---------- edit a recipe from cook mode (saved back to Mealie) ----------
@@ -322,8 +396,9 @@ export class MealsView {
   }
 
   // ---------- Mealie: cook mode ----------
-  async openCook(key) {
+  async openCook(key, { servings: planned = null } = {}) {
     keepAwake(true, "cook"); // from the tap that opened it (iPhone needs that)
+    planned = Number(planned) > 0 ? Number(planned) : null;
     this.cook = { loading: true, key };
     this.renderCook();
     try {
@@ -331,7 +406,7 @@ export class MealsView {
       if (this.cook?.key !== key) return;
       const m = this._cookMemo;
       const back = m && m.key === key && Date.now() - m.at < 6 * 3600000 ? m : null; // reopened: ticks and step come back
-      this.cook = { key, r, servings: r.servings || null, mult: 1, step: back ? Math.min(back.step, Math.max(0, r.steps.length - 1)) : 0, got: new Set(back ? back.got : []), qr: false };
+      this.cook = { key, r, servings: (r.servings && planned) || r.servings || null, planned, mult: 1, step: back ? Math.min(back.step, Math.max(0, r.steps.length - 1)) : 0, got: new Set(back ? back.got : []), qr: false };
     } catch (e) {
       if (this.cook?.key !== key) return;
       this.cook = { key, error: /unknown command/i.test(e.message || "") ? `Restart Home Assistant to finish updating ${this.appName}.` : e.message };
@@ -412,7 +487,7 @@ export class MealsView {
     const r = c.r, f = this._cookFactor();
     const unscalable = f !== 1 && r.ingredients.some((i) => !i.scalable && /\d/.test(i.text));
     const serv = r.servings
-      ? `<div class="ckserv"><button data-action="cook-serv" data-d="-1" aria-label="Fewer servings">−</button><span><b>${Math.round(c.servings * 10) / 10}</b> servings</span><button data-action="cook-serv" data-d="1" aria-label="More servings">+</button>${c.servings !== r.servings ? `<button class="reset" data-action="cook-serv" data-d="0">Reset</button>` : ""}</div>`
+      ? `<div class="ckserv"><button data-action="cook-serv" data-d="-1" aria-label="Fewer servings">−</button><span><b>${Math.round(c.servings * 10) / 10}</b> servings${c.servings !== r.servings ? `<small>recipe makes ${Math.round(r.servings * 10) / 10}</small>` : ""}</span><button data-action="cook-serv" data-d="1" aria-label="More servings">+</button>${c.servings !== r.servings ? `<button class="reset" data-action="cook-serv" data-d="0">As written</button>` : ""}</div>`
       : `<div class="seg ckmult">${[0.5, 1, 1.5, 2, 3].map((m) => `<button class="${c.mult === m ? "on" : ""}" data-action="cook-mult" data-m="${m}">×${m === 0.5 ? "½" : m === 1.5 ? "1½" : m}</button>`).join("")}</div>`;
     let lastSec = null;
     const ings = r.ingredients.map((i, k) => {
@@ -442,6 +517,7 @@ export class MealsView {
       </div>
       ${c.edit ? this._recipeEditorHtml(c) : `<div class="ckbody">
         <section class="ckings"><h3>Ingredients <small>${c.got.size}/${r.ingredients.length}</small></h3>
+          ${c.planned && !r.servings ? `<p class="hint">Planned for ${this._servWord(c.planned)}, but this recipe doesn't say how many it makes, so nothing is scaled. Add it under ✏️ Edit → Makes.</p>` : ""}
           ${unscalable ? `<p class="hint">Some amounts are plain text in Mealie and aren't scaled.</p>` : ""}
           ${ings || `<p class="hint">None listed</p>`}
           ${r.notes.length ? `<h3>Notes</h3>${r.notes.map((n) => `<p class="cknote">${n.title ? `<b>${esc(n.title)}:</b> ` : ""}${esc(n.text)}</p>`).join("")}` : ""}
@@ -557,7 +633,7 @@ export class MealsView {
             const img = mm.find((m) => m.recipe?.image)?.recipe.image;
             return `<button class="meal ${has ? "" : "emptymeal"} ${img ? "withimg" : ""} ${sameDay(d, new Date()) ? "today" : ""}" data-action="edit-meal" data-date="${ymd(d)}" data-slot="${slot}" >
               ${img ? `<img class="mbg" src="${esc(img)}" alt="" onerror="this.parentNode.classList.remove('withimg');this.remove()">` : ""}
-              ${mm.map((m) => `<span class="mname">${esc(this.mealieName(m))}</span>`).join("")}
+              ${mm.map((m) => `<span class="mname">${esc(this.mealieName(m))}${m.servings ? `<small class="mserv"> · 🍽 ${Math.round(m.servings * 10) / 10}</small>` : ""}</span>`).join("")}
               ${synced.map((e) => `<span class="synced">${esc(this.mealTitle(e))}</span>`).join("")}${t ? `<span>${esc(t)}</span>` : ""}${has ? "" : "+"}</button>`;
           }).join("")}
         </div>`).join("")}
@@ -577,7 +653,7 @@ export class MealsView {
           const synced = this.syncedMeals(d, slot);
           const mm = this.mealieOn ? this.mealieFor(ymd(d), slot) : [];
           const img = mm.find((m) => m.recipe?.image)?.recipe.image;
-          const names = [...mm.map((m) => esc(this.mealieName(m))), ...synced.map((e) => esc(this.mealTitle(e))), ...(t ? [esc(t)] : [])];
+          const names = [...mm.map((m) => esc(this.mealieName(m)) + (m.servings ? ` (🍽 ${Math.round(m.servings * 10) / 10})` : "")), ...synced.map((e) => esc(this.mealTitle(e))), ...(t ? [esc(t)] : [])];
           return `<button class="pmslot ${names.length ? "" : "pmempty"}" data-action="edit-meal" data-date="${ymd(d)}" data-slot="${slot}">
             <span class="pmicon">${img ? `<img src="${esc(img)}" alt="" onerror="this.replaceWith('${icon}')">` : icon}</span>
             <span class="pmtext"><small>${label}</small>${names.length ? `<b>${names.join(" · ")}</b>` : `<b class="add">+ Add</b>`}</span></button>`;

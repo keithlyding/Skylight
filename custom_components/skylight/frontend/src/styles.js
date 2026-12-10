@@ -604,6 +604,17 @@ label.check input { width:22px; height:22px; }
 .lgroup:first-child { margin-top:0; }
 .lgroup .av.sm { width:22px; height:22px; font-size:13px; }
 .ownerpick { width:auto; }
+.mservadd { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 4px; font-weight:600; }
+.mservadd input { width:90px; }
+.mservadd small { font-weight:400; opacity:.7; }
+.mservrow { display:flex; align-items:center; gap:4px; }
+.mservrow input { width:78px; }
+.mplan.noteedit .grow { display:flex; flex-direction:column; gap:6px; }
+#mealie-recent .label { margin-top:10px; }
+.rcardmini .ago { display:block; font-size:12px; opacity:.7; font-weight:400; }
+.meal .mserv, .tserv { font-weight:600; opacity:.85; }
+.tonight .tserv { display:block; }
+.ckserv small { display:block; font-size:12px; opacity:.75; font-weight:400; }
 .connbar { margin:4px 22px 0; padding:8px 14px; border-radius:12px; background:#5f6368; color:#fff; font-size:15px; }
 .connbar button { color:#222; background:#fff; padding:6px 14px; margin-left:8px; } /* (it drew white on white) */
 @media (max-width: 600px) { .connbar { margin:4px 12px 0; font-size:13px; } }

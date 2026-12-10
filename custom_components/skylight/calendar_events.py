@@ -13,6 +13,8 @@ from datetime import datetime
 import logging
 from typing import Any
 
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,3 +86,24 @@ async def async_free_all_day(entity: Any, start: datetime, end: datetime) -> int
     if changed:
         await coordinator.async_refresh()
     return changed
+
+
+# Seconds after a save at which a Google calendar syncs again. Its own sync runs every 15 minutes, and the
+# one right after a save often doesn't have the new event yet (Google's change feed lags a little), so a
+# family saw nothing on the wall screen for minutes and didn't know the save had worked.
+RESYNC_AFTER = (5, 20, 60, 150)
+
+
+@callback
+def schedule_resync(hass: HomeAssistant, entity: Any) -> None:
+    """Ask a Google calendar to sync a few more times soon after an event was saved to it."""
+    coordinator = getattr(entity, "coordinator", None)
+    if not is_google(entity) or coordinator is None or not hasattr(coordinator, "async_request_refresh"):
+        return
+
+    @callback
+    def _sync(_now: Any) -> None:
+        hass.async_create_task(coordinator.async_request_refresh(), eager_start=True)
+
+    for delay in RESYNC_AFTER:
+        async_call_later(hass, delay, _sync)

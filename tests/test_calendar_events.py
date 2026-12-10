@@ -89,3 +89,22 @@ async def test_nothing_to_fix_means_no_refresh():
     tz = dt_util.get_default_time_zone()
     assert await ce.async_free_all_day(e, datetime(2026, 11, 1, tzinfo=tz), datetime(2027, 1, 1, tzinfo=tz)) == 0
     e.coordinator.async_refresh.assert_not_awaited()
+
+
+async def test_google_calendar_syncs_again_soon_after_a_save(hass):
+    """Its own sync is every 15 minutes; a saved event must show within seconds to a couple of minutes."""
+    from datetime import timedelta
+    from unittest.mock import AsyncMock
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    g, other = _entity("google"), _entity("local_calendar")
+    g.coordinator.async_request_refresh = AsyncMock()
+    other.coordinator.async_request_refresh = AsyncMock()
+    ce.schedule_resync(hass, g)
+    ce.schedule_resync(hass, other)
+    start = dt_util.utcnow()
+    for k, secs in enumerate(ce.RESYNC_AFTER, 1):
+        async_fire_time_changed(hass, start + timedelta(seconds=secs + 1))
+        await hass.async_block_till_done()
+        assert g.coordinator.async_request_refresh.await_count == k
+    other.coordinator.async_request_refresh.assert_not_awaited()

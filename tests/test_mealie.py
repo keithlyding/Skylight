@@ -37,7 +37,7 @@ async def setup(hass: HomeAssistant, tmp_path):
     def set_mealplan(call):
         if call.data["entry_type"] == "snack":  # emulate Mealie < 3.7
             raise ServiceValidationError("snack not supported")
-        return None
+        return {"mealplan": {"mealplan_id": 42, "mealplan_date": call.data["date"], "entry_type": call.data["entry_type"]}}
 
     schemas = {
         "get_mealplan": real.SERVICE_GET_MEALPLAN_SCHEMA, "get_recipes": real.SERVICE_GET_RECIPES_SCHEMA,
@@ -339,3 +339,87 @@ async def test_search_ranks_titles_first(hass, setup, hass_ws_client, aioclient_
     res = (await _cmd(ws, {"type": "skylight/mealie/recipes", "query": "taco"}))["result"]
     assert [r["name"] for r in res] == ["Taco Soup", "Chicken Tacos", "Beef Stew"]  # stew: Mealie found "taco" inside it
     assert res[1]["total_time"] == "30 min" and res[1]["id"] == "c"
+
+
+async def test_cook_scales_plain_text_amounts(hass, setup, hass_ws_client, aioclient_mock):
+    """A recipe imported from a website: amounts switched off in Mealie and kept as plain text. The number at
+    the front of each line still scales (the servings buttons did nothing for these, 10 Dec 2026)."""
+    ws = await hass_ws_client(hass)
+    aioclient_mock.get(f"{MEALIE_URL}/api/groups/self", json={"slug": "home"})
+    aioclient_mock.get(f"{MEALIE_URL}/api/recipes/imported", json={
+        "id": RID, "name": "Imported", "slug": "imported", "recipeYield": "6 servings", "settings": {"disableAmount": True},
+        "recipeIngredient": [
+            {"quantity": 1, "unit": None, "food": None, "note": "1 1/2 cups flour", "display": "1 1/2 cups flour"},
+            {"quantity": 0, "unit": None, "food": None, "note": "2 eggs, beaten", "display": "2 eggs, beaten"},
+            {"quantity": 0, "unit": None, "food": None, "note": "Salt to taste", "display": "Salt to taste"}],
+        "recipeInstructions": [{"text": "Mix."}]})
+    c = (await _cmd(ws, {"type": "skylight/mealie/cook", "recipe": "imported"}))["result"]
+    flour, eggs, salt = c["ingredients"]
+    assert c["servings"] == 6
+    assert (flour["scalable"], flour["qty"], flour["food"], flour["unit"]) == (True, 1.5, "cups flour", "")  # not Mealie's stray quantity 1
+    assert (eggs["scalable"], eggs["qty"], eggs["food"], eggs["food_plural"]) == (True, 2, "eggs, beaten", "eggs, beaten")
+    assert salt["scalable"] is False and salt["text"] == "Salt to taste"
+
+
+async def test_new_recipe_is_searchable_at_once(hass, setup, hass_ws_client, aioclient_mock):
+    """A recipe added from a phone shows up in search without waiting out the 5-minute cache."""
+    import custom_components.skylight.mealie as mealie_mod
+    ws = await hass_ws_client(hass)
+    tacos = {"id": RID, "name": "Chicken Tacos", "slug": "chicken-tacos"}
+    soup = {"id": RID.replace("6", "9"), "name": "Pumpkin Soup", "slug": "pumpkin-soup"}
+
+    def serve(items):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(f"{MEALIE_URL}/api/recipes?perPage=1", json={"total": len(items), "items": items[-1:]})
+        aioclient_mock.get(f"{MEALIE_URL}/api/recipes?perPage=200", json={"total": len(items), "items": items})
+        aioclient_mock.get(f"{MEALIE_URL}/api/recipes", json={"total": 0, "items": []})  # Mealie's own text search
+
+    serve([tacos])
+    res = await _cmd(ws, {"type": "skylight/mealie/recipes", "query": "soup"})
+    assert res["result"] == []
+    serve([tacos, soup])  # the share shortcut added a recipe in Mealie
+    hit = hass.data[mealie_mod.ALL_RECIPES_CACHE]
+    hass.data[mealie_mod.ALL_RECIPES_CACHE] = (hit[0], hit[1], hit[2] - 11, hit[3])  # the 10-second check is due
+    res = await _cmd(ws, {"type": "skylight/mealie/recipes", "query": "soup"})
+    assert [r["name"] for r in res["result"]] == ["Pumpkin Soup"]
+    # nothing new: the cached list is used (only the one small check goes out)
+    hit = hass.data[mealie_mod.ALL_RECIPES_CACHE]
+    hass.data[mealie_mod.ALL_RECIPES_CACHE] = (hit[0], hit[1], hit[2] - 11, hit[3])
+    before = len(aioclient_mock.mock_calls)
+    await _cmd(ws, {"type": "skylight/mealie/recipes", "query": "soup"})
+    assert [str(c[1]) for c in aioclient_mock.mock_calls[before:] if "perPage=200" in str(c[1])] == []
+
+
+async def test_planned_servings(hass, setup, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    res = await _cmd(ws, {"type": "skylight/mealie/set", "date": "2026-09-26", "slot": "dinner", "recipe_id": RID, "servings": 8})
+    assert res["success"] and res["result"] == {"mealplan_id": 42}
+    store = hass.data["skylight"]["store"]
+    assert store.data["meal_servings"]["42"] == {"date": "2026-09-26", "servings": 8}
+    # the week shows it on the entry it belongs to (entry 7 here has none)
+    week = (await _cmd(ws, {"type": "skylight/mealie/week", "start": "2026-09-20", "end": "2026-09-26"}))["result"]
+    assert week[0]["servings"] is None
+    assert (await _cmd(ws, {"type": "skylight/mealie/servings", "mealplan_id": 7, "date": "2026-09-26", "servings": 6}))["success"]
+    week = (await _cmd(ws, {"type": "skylight/mealie/week", "start": "2026-09-20", "end": "2026-09-26"}))["result"]
+    assert week[0]["servings"] == 6
+    assert (await _cmd(ws, {"type": "skylight/mealie/servings", "mealplan_id": 7, "date": "2026-09-26", "servings": None}))["success"]
+    assert "7" not in store.data["meal_servings"]
+    assert not (await _cmd(ws, {"type": "skylight/mealie/servings", "mealplan_id": 7, "date": "x", "servings": 2}))["success"]
+    assert not (await _cmd(ws, {"type": "skylight/mealie/set", "date": "2026-09-26", "slot": "dinner", "recipe_id": RID, "servings": 0}))["success"]
+    # without servings nothing is remembered
+    store.data["meal_servings"] = {}
+    assert (await _cmd(ws, {"type": "skylight/mealie/set", "date": "2026-09-27", "slot": "dinner", "recipe_id": RID}))["success"]
+    assert store.data["meal_servings"] == {}
+
+
+async def test_update_note(hass, setup, hass_ws_client, aioclient_mock):
+    ws = await hass_ws_client(hass)
+    aioclient_mock.get(f"{MEALIE_URL}/api/households/mealplans/8", json={
+        "id": 8, "date": "2026-09-26", "entryType": "side", "title": "Fruit salad", "text": "", "recipeId": None, "recipe": None})
+    aioclient_mock.put(f"{MEALIE_URL}/api/households/mealplans/8", json={})
+    res = await _cmd(ws, {"type": "skylight/mealie/update_note", "mealplan_id": 8, "title": " Fruit salad and yogurt ", "text": "berries"})
+    assert res["success"], res
+    body = [c for c in aioclient_mock.mock_calls if c[0] == "PUT"][-1][2]
+    assert (body["title"], body["text"], body["date"], body["entryType"]) == ("Fruit salad and yogurt", "berries", "2026-09-26", "side")
+    assert "recipe" not in body
+    assert not (await _cmd(ws, {"type": "skylight/mealie/update_note", "mealplan_id": 8, "title": "  "}))["success"]

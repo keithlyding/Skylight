@@ -1687,6 +1687,102 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  async event_pending_placeholder(browser, base) {
+    // Google Calendar can take minutes to hand a new event back: it shows at once, dimmed with ⏳, can't be
+    // opened half-saved, and goes away when the real one arrives.
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T12:00:00" });
+    await p.evaluate(() => { window.CAL_LAG = true; });
+    await p.tab("calendar"); await p.S('[data-action="new-event"]').first().click(); await wait(p, 300);
+    await p.S("#ev-title").fill("Orthodontist"); await p.S('[data-action="save-event"]').click(); await wait(p, 800);
+    eq(await p.evaluate(() => el.events.filter((e) => e.pending).map((e) => e.summary)), ["⏳ Orthodontist"], "the saved event shows at once as a placeholder");
+    check((await p.evaluate(() => el.shadowRoot.querySelector(".content").textContent)).includes("⏳ Orthodontist"), "on the screen");
+    await p.locator("skylight-panel").locator('[data-action="open-event"]', { hasText: "⏳ Orthodontist" }).first().click(); await wait(p, 300);
+    eq(await p.evaluate(() => el.ui.dialog), null, "a placeholder doesn't open the editor");
+    check((await p.evaluate(() => el.shadowRoot.querySelector(".toast")?.textContent || "")).includes("on its way"), "it says it's on its way");
+    // the real event arrives: the placeholder goes, the event is there once
+    await p.evaluate(() => { window.CREATED.forEach((c) => { c.lag = false; }); el._eventsKey = ""; return el._loadEvents(); }); await wait(p, 300);
+    eq(await p.evaluate(() => el.events.filter((e) => /Orthodontist/.test(e.summary)).map((e) => [e.summary, !!e.pending])), [["Orthodontist", false]], "replaced by the real one");
+    // one that never arrives is dropped after half an hour
+    await p.evaluate(() => { window.CAL_LAG = true; el._pendingEvents.push({ entity: "calendar.family", at: Date.now() - 31 * 60000, ev: { summary: "Ghost", start: { date: "2026-10-18" }, end: { date: "2026-10-19" } } }); el._eventsKey = ""; return el._loadEvents(); }); await wait(p, 300);
+    eq(await p.evaluate(() => el.events.filter((e) => e.pending).length), 0, "a placeholder older than 30 minutes is dropped");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  async dialog_keeps_typing(browser, base) {
+    // A tap beside a dialog with something typed in it keeps the dialog (a Mealie note was lost that way).
+    const p = await open(browser, base);
+    await p.tab("meals");
+    await p.S('.meal[data-slot="lunch"]').first().click(); await p.waitForTimeout(300);
+    await p.S("details summary").click();
+    await p.S("#mealie-note").fill("Leftovers from Sunday");
+    await p.mouse.click(5, 5); await p.waitForTimeout(300);
+    eq(await p.S(".dialog").count(), 1, "a tap outside keeps the dialog with typing in it");
+    eq(await p.S("#mealie-note").inputValue(), "Leftovers from Sunday", "and the typing");
+    check((await p.evaluate(() => el.shadowRoot.querySelector(".toast")?.textContent || "")).includes("typed"), "it says why");
+    await p.S('[data-action="mealie-note"]').click(); await p.waitForTimeout(500);
+    await p.mouse.click(5, 5); await p.waitForTimeout(300);
+    eq(await p.S(".dialog").count(), 0, "once saved, a tap outside closes it");
+    // a search box alone doesn't hold the dialog open
+    await p.S('.meal[data-slot="lunch"]').first().click(); await p.waitForTimeout(300);
+    await p.S("#mealie-q").fill("taco"); await p.waitForTimeout(500);
+    await p.mouse.click(5, 5); await p.waitForTimeout(300);
+    eq(await p.S(".dialog").count(), 0, "search text doesn't count");
+    // the event editor too
+    await p.tab("calendar"); await p.S('[data-action="new-event"]').first().click(); await p.waitForTimeout(300);
+    await p.S("#ev-title").fill("Piano");
+    await p.mouse.click(5, 5); await p.waitForTimeout(300);
+    eq(await p.evaluate(() => el.ui.dialog?.type), "event", "the event editor keeps its typing too");
+    await p.S('.dialog [data-action="close"]').first().click(); await p.waitForTimeout(300);
+    eq(await p.evaluate(() => el.ui.dialog), null, "its own Cancel still closes it");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  async mealie_servings_notes_recent(browser, base) {
+    // Servings set when a recipe is added go with it to the week, Today and cook mode; notes can be edited;
+    // the newest recipes are listed with when they arrived.
+    const p = await open(browser, base);
+    await p.evaluate(() => { window.MEALS.push({ id: 50, date: window.MEALS[0].date, slot: "lunch", title: "Leftovers", text: "", recipe: null, servings: null }); });
+    await p.tab("meals"); await p.evaluate(() => { el._mealieKey = ""; return el._loadMealie(); }); await p.waitForTimeout(200);
+    const date = await p.evaluate(() => window.MEALS[0].date);
+    // the newest recipes, before any search
+    await p.S(`.meal[data-date="${date}"][data-slot="breakfast"]`).click(); await p.waitForTimeout(500);
+    const recent = await text(p.S("#mealie-recent .rcardmini"));
+    check(recent.length === 6 && /added 2 min ago/.test(recent[0]), `the newest recipes with when they arrived: ${recent.slice(0, 2)}`);
+    await p.S("#mealie-q").fill("taco"); await p.waitForTimeout(500);
+    eq(await p.S("#mealie-recent .rcardmini").count(), 0, "they step aside for search results");
+    // add with servings
+    await p.S("#mealie-serv").fill("8");
+    await p.S('#mealie-results [data-action="mealie-add"]').first().click(); await p.waitForTimeout(600);
+    eq(await p.evaluate(() => window.SETS.at(-1).servings), 8, "the servings go with the recipe");
+    check((await text(p.S(".mplan.planned small")))[0].includes("Making 8 servings"), "the plan says how many");
+    // view it: cook mode opens scaled (the fake recipe makes 4)
+    await p.S('.mplan.planned .grow[data-action="view-recipe"]').first().click(); await p.waitForTimeout(600);
+    const ing = await text(p.S(".ckii"));
+    check(ing[0].startsWith("3 pounds") && ing[2].startsWith("2 onions"), `cook mode starts at 8 servings: ${ing.slice(0, 3)}`);
+    check((await text(p.S(".ckserv")))[0].includes("recipe makes 4"), "and says what the recipe makes");
+    await p.evaluate(() => el.closeCook());
+    check((await text(p.S(`.meal[data-date="${date}"][data-slot="breakfast"]`)))[0].includes("🍽 8"), "the week shows it");
+    // change it on a planned recipe (today's dinner)
+    await p.S(`.meal[data-date="${date}"][data-slot="dinner"]`).click(); await p.waitForTimeout(300);
+    await p.S('.mservrow input').first().fill("6"); await p.S('.mservrow input').first().dispatchEvent("change"); await p.waitForTimeout(400);
+    eq(await p.evaluate(() => window.SERVS.at(-1)), { type: "skylight/mealie/servings", mealplan_id: 7, date, servings: 6, id: await p.evaluate(() => window.SERVS.at(-1).id) }, "changed on the planned meal");
+    await p.S('.dialog [data-action="close"]').last().click(); await p.waitForTimeout(200);
+    // a note: edit it
+    await p.S(`.meal[data-date="${date}"][data-slot="lunch"]`).click(); await p.waitForTimeout(300);
+    await p.S('[data-action="mealie-note-edit"]').last().click(); await p.waitForTimeout(200);
+    await p.S("#mn-title").fill("Leftovers: chili"); await p.S("#mn-text").fill("bottom shelf");
+    await p.mouse.click(5, 5); await p.waitForTimeout(300);
+    eq(await p.S("#mn-title").inputValue(), "Leftovers: chili", "a half-edited note survives a tap outside");
+    await p.S('.noteedit [data-action="mealie-note-save"]').click(); await p.waitForTimeout(500);
+    const ed = await p.evaluate(() => window.NOTEEDITS.at(-1));
+    eq([ed.mealplan_id, ed.title, ed.text], [50, "Leftovers: chili", "bottom shelf"], "the note is changed in Mealie");
+    check((await text(p.S(".mplan.planned b"))).some((b) => b.includes("Leftovers: chili")), "and shows changed");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);

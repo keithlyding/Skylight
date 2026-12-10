@@ -3,7 +3,7 @@
 DOMAIN = "skylight"  # internal id; kept so existing installs, data and entity ids carry on
 DEFAULT_APP_NAME = "Lyding Strike"
 APP_NAME_MAX = 40
-VERSION = "1.75.0"
+VERSION = "1.76.0"
 
 STORAGE_KEY = "skylight.data"
 STORAGE_VERSION = 1
@@ -54,6 +54,8 @@ DEFAULT_DATA = {
     "event_meta": {},
     "notes": [],  # message board (notes.py)
     "countdowns": {},  # events shown with a countdown on Today
+    # Servings a Mealie meal-plan entry is to be made for: {mealplan_id: {"date", "servings"}} (see mealie.py)
+    "meal_servings": {},
     # Reminders already sent ("key|start|when" -> time sent), kept a few days so none is sent twice.
     "reminders_sent": {},
     # api_key is never sent to the browser (see SkylightStore.public).

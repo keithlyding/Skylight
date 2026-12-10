@@ -1,6 +1,7 @@
 /* Skylight panel: calendar views, events and event search (methods mixed into SkylightPanel). */
 
-import { textOn, INFO_COLORS, CAL_VIEWS, viewDays, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, sameDay, localIso, uid, occasionDay, allOccasions, esc, REMINDERS } from "./helpers.js?v=1.75.0";
+import { diag } from "./diag.js?v=1.76.0";
+import { textOn, INFO_COLORS, CAL_VIEWS, viewDays, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, sameDay, localIso, uid, occasionDay, allOccasions, esc, REMINDERS } from "./helpers.js?v=1.76.0";
 
 export class CalendarView {
   calendarOwner(entity) {
@@ -100,8 +101,48 @@ export class CalendarView {
       } catch (e) { console.warn("Skylight: failed to load", entity, e); return []; }
     }));
     if (key !== this._eventsKey) return; // a newer request superseded this one
-    this.events = this._mergeShared(results.flat()).sort((a, b) => a.start - b.start);
+    const real = results.flat();
+    this.events = this._mergeShared([...real, ...this._pendingShown(real)]).sort((a, b) => a.start - b.start);
     if (this.ui.tab === "calendar" || this.ui.tab === "home") this.render();
+  }
+
+  // ---------- saved, not back yet ----------
+  // Google Calendar in Home Assistant can take a minute or more to hand a new event back (it syncs every
+  // 15 minutes; the server asks for a few extra syncs right after a save). Until then the event shows
+  // dimmed with ⏳, so it's clear the save worked. It goes once the real one arrives, or after 30 minutes.
+  async _createEvent(entity, event) {
+    const res = await this._ws({ type: "skylight/calendar/event/create", entity_id: entity, event });
+    const allDay = !/T/.test(event.dtstart);
+    (this._pendingEvents ||= []).push({ entity, at: Date.now(), ev: {
+      summary: event.summary, description: event.description, location: event.location,
+      start: allDay ? { date: event.dtstart } : { dateTime: event.dtstart }, end: allDay ? { date: event.dtend } : { dateTime: event.dtend },
+    } });
+    this._pendingPoll();
+    return res;
+  }
+  _pendingShown(real) {
+    const now = Date.now(), out = [];
+    this._pendingEvents = (this._pendingEvents || []).filter((p) => {
+      if (now - p.at > 30 * 60000) { diag("event-pending-gone", `${p.entity} ${p.ev.summary}`); return false; }
+      const ev = this._normalizeEvent(p.ev, p.entity);
+      if (!ev) return false;
+      if (real.some((r) => r.entity === p.entity && r.raw === ev.raw && +r.start === +ev.start)) return false; // it's back
+      out.push(Object.assign(ev, { pending: true, summary: `⏳ ${ev.summary}`, uid: undefined }));
+      return true;
+    });
+    return out;
+  }
+  // Look again soon (and less often as time goes on) while anything saved hasn't come back.
+  _pendingPoll() {
+    clearTimeout(this._pendingTimer);
+    const waits = [6, 15, 30, 60, 90, 120, 240, 480];
+    let k = 0;
+    const tick = () => {
+      if (!this._pendingEvents?.length) return;
+      this._eventsKey = ""; this._loadEvents();
+      if (k < waits.length) this._pendingTimer = setTimeout(tick, waits[k++] * 1000);
+    };
+    this._pendingTimer = setTimeout(tick, waits[k++] * 1000);
   }
 
   // The same event on several people's calendars (e.g. a shared invite) shows once with everyone's colors.
@@ -494,7 +535,7 @@ export class CalendarView {
     const who = this.ui.dialog.who || new Set();
     const plan = this._planCopies(ev, who, form.entity);
     if (!ev) {
-      for (const entity of plan.create) await this._ws({ type: "skylight/calendar/event/create", entity_id: entity, event: this._eventPayload(form) });
+      for (const entity of plan.create) await this._createEvent(entity, this._eventPayload(form));
     } else if (this._isRecurring(ev)) {
       // Series edits on calendars without update support need the repeat rule to recreate the series.
       const seriesOk = plan.keep.every((c) => this._canUpdate(c.entity) || c.rrule || ev.rrule);
@@ -504,18 +545,18 @@ export class CalendarView {
       for (const entity of plan.create) {
         // New person on a repeating event: "this" adds just this occurrence; otherwise the series from here.
         const rrule = scope === "this" ? "" : ev.rrule;
-        await this._ws({ type: "skylight/calendar/event/create", entity_id: entity, event: this._eventPayload(form, { rrule }) });
+        await this._createEvent(entity, this._eventPayload(form, { rrule }));
       }
       for (const c of plan.remove) await this._deleteCopy(c, scope);
     } else {
       for (const c of plan.keep) {
         if (this._canUpdate(c.entity)) await this._ws({ type: "calendar/event/update", entity_id: c.entity, uid: c.uid, event: this._eventPayload(form, { rrule: "" }) });
         else { // e.g. Google Calendar in Home Assistant: no edit support, so replace the event
-          await this._ws({ type: "skylight/calendar/event/create", entity_id: c.entity, event: this._eventPayload(form, { rrule: "" }) });
+          await this._createEvent(c.entity, this._eventPayload(form, { rrule: "" }));
           await this._ws({ type: "calendar/event/delete", entity_id: c.entity, uid: c.uid });
         }
       }
-      for (const entity of plan.create) await this._ws({ type: "skylight/calendar/event/create", entity_id: entity, event: this._eventPayload(form) });
+      for (const entity of plan.create) await this._createEvent(entity, this._eventPayload(form));
       for (const c of plan.remove) await this._ws({ type: "calendar/event/delete", entity_id: c.entity, uid: c.uid });
     }
     await this._saveReminder(ev, form, plan);
@@ -583,7 +624,7 @@ export class CalendarView {
       const shiftDays = Math.round((startOfDay(first) - startOfDay(ev.start)) / 86400000);
       created = this._eventPayload(form, { shiftDays, rrule });
     }
-    await this._ws({ type: "skylight/calendar/event/create", entity_id: c.entity, event: created });
+    await this._createEvent(c.entity, created);
     await this._deleteCopy(c, scope === "all" ? null : scope);
   }
 

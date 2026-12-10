@@ -9,7 +9,7 @@ import logging
 import re
 import secrets
 from datetime import datetime, timezone
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -464,6 +464,20 @@ class SkylightStore:
                 lst["items"] = open_items + done_items
                 self._changed()
             return target
+
+    async def async_set_meal_servings(self, plan_id: str, day: str, servings: float | None) -> None:
+        """How many servings a Mealie meal-plan entry is to be made for (None clears it). Entries more than
+        60 days past are dropped as new ones come in."""
+        async with self._lock:
+            rows = dict(self.data.get("meal_servings") or {})
+            cutoff = (date.today() - timedelta(days=60)).isoformat()
+            rows = {k: v for k, v in rows.items() if isinstance(v, dict) and str(v.get("date", "")) >= cutoff}
+            if servings:
+                rows[plan_id] = {"date": day, "servings": round(float(servings), 2)}
+            else:
+                rows.pop(plan_id, None)
+            self.data["meal_servings"] = rows
+            self._changed()
 
     async def async_give_chore(self, chore_id: str, member_id: str, today: date) -> None:
         async with self._lock:

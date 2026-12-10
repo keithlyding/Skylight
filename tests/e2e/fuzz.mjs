@@ -150,12 +150,13 @@ export async function fuzz(p, { seed, steps, wait, log }) {
     }
     if (await p.evaluate(() => !!el.shadowRoot.querySelector(".alertpop"))) fail("a pop-up did not close on OK");
     for (let k = 0; k < 3 && (await state()).dialog; k++) {
-      const c = await p.evaluate(() => { const b = el.shadowRoot.querySelector('#dialog [data-action="close"], #dialog [data-action="pin-cancel"], #dialog .backdrop'); if (!b) return null; const r = b.getBoundingClientRect(); return b.classList.contains("backdrop") ? [4, r.top + 4] : [r.left + r.width / 2, r.top + r.height / 2]; });
+      // its own Cancel / Done / ✕ first, as a person would (a tap beside a dialog with typing in it keeps it open)
+      const c = await p.evaluate(() => { const q = (sel) => [...el.shadowRoot.querySelectorAll(sel)].find((x) => x.getClientRects().length); const b = q('#dialog .dialog [data-action="close"]') || q('#dialog [data-action="pin-cancel"]') || q("#dialog .backdrop"); if (!b) return null; b.scrollIntoView?.({ block: "center" }); const r = b.getBoundingClientRect(); return b.classList.contains("backdrop") ? [4, r.top + 4] : [r.left + r.width / 2, r.top + r.height / 2]; });
       if (c) await touch(c[0], c[1], {}); else await p.keyboard.press("Escape");
       await wait(300);
     }
     st = await state();
-    if (st.dialog) fail(`the "${st.dialog}" dialog did not close; on top at its close button: ${await onTop('#dialog [data-action="close"], #dialog [data-action="pin-cancel"], #dialog .backdrop')}`);
+    if (st.dialog) fail(`the "${st.dialog}" dialog did not close; on top at its close button: ${await onTop('#dialog .dialog [data-action="close"], #dialog [data-action="pin-cancel"], #dialog .backdrop')}`);
     if (st.cook) { await p.evaluate(() => el.closeCook()); await wait(200); }
     const t0 = Date.now();
     const ok = await p.evaluate(() => { try { el.render(); return true; } catch (e) { return String(e); } });

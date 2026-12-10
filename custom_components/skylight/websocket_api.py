@@ -497,6 +497,7 @@ async def ws_event_create(hass: HomeAssistant, connection, msg: dict[str, Any]) 
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "failed", str(err))
         return
+    calendar_events.schedule_resync(hass, entity)
     connection.send_result(msg["id"])
 
 

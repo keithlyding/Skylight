@@ -1,6 +1,6 @@
 /* Skylight panel: Today screen (methods mixed into SkylightPanel). */
 
-import { MEAL_SLOTS, orderItems, ymd, addDays, startOfDay, allOccasions, upcomingOccasions, occasionText, esc } from "./helpers.js?v=1.75.0";
+import { MEAL_SLOTS, orderItems, ymd, addDays, startOfDay, allOccasions, upcomingOccasions, occasionText, esc } from "./helpers.js?v=1.76.0";
 
 export class HomeView {
 
@@ -54,9 +54,9 @@ export class HomeView {
     const others = meals.filter((m) => m !== main);
     const label = { dinner: "Tonight's dinner", lunch: "Lunch today", breakfast: "Breakfast today", snack: "Snack today" }[main.slot] || "Today";
     const img = main.recipe?.image;
-    return `<div class="tonight ${main.recipe ? "tap" : ""}" ${main.recipe ? `data-action="cook" data-recipe="${esc(main.recipe.slug || main.recipe.id)}"` : ""}>
+    return `<div class="tonight ${main.recipe ? "tap" : ""}" ${main.recipe ? `data-action="cook" data-recipe="${esc(main.recipe.slug || main.recipe.id)}" data-serv="${main.servings || ""}"` : ""}>
       ${img ? `<img src="${esc(img)}" alt="" onerror="this.remove()">` : `<span class="tnoimg">🍽️</span>`}
-      <div><small>${label}</small><b>${esc(this.mealieName(main))}</b>${main.recipe ? `<span class="cookbtn">👩‍🍳 Cook ›</span>` : ""}
+      <div><small>${label}</small><b>${esc(this.mealieName(main))}</b>${main.servings ? `<small class="tserv">🍽 Making ${Math.round(main.servings * 10) / 10} servings</small>` : ""}${main.recipe ? `<span class="cookbtn">👩‍🍳 Cook ›</span>` : ""}
       ${others.length ? `<small class="tothers">${others.map((m) => `${(MEAL_SLOTS.find((s) => s[0] === m.slot) || [])[2] || ""} ${esc(this.mealieName(m))}`).join(" · ")}</small>` : ""}</div></div>`;
   }
 

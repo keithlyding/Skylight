@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.75.0";
-import { STYLES } from "./styles.js?v=1.75.0";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.75.0";
-import { CalendarView } from "./calendar.js?v=1.75.0";
-import { WeatherView } from "./weather.js?v=1.75.0";
-import { HomeView } from "./home.js?v=1.75.0";
-import { ChoresView } from "./chores.js?v=1.75.0";
-import { MealsView } from "./meals.js?v=1.75.0";
-import { ListsView } from "./lists.js?v=1.75.0";
-import { PhotosView } from "./photos.js?v=1.75.0";
-import { SettingsView } from "./settings.js?v=1.75.0";
-import { PickersView } from "./pickers.js?v=1.75.0";
-import { keepAwake } from "./wake.js?v=1.75.0";
-import { MlbView } from "./mlb.js?v=1.75.0";
-import { TravelView } from "./travel.js?v=1.75.0";
-import { NotesView } from "./notes.js?v=1.75.0";
-import { VerseView } from "./verses.js?v=1.75.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.76.0";
+import { STYLES } from "./styles.js?v=1.76.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.76.0";
+import { CalendarView } from "./calendar.js?v=1.76.0";
+import { WeatherView } from "./weather.js?v=1.76.0";
+import { HomeView } from "./home.js?v=1.76.0";
+import { ChoresView } from "./chores.js?v=1.76.0";
+import { MealsView } from "./meals.js?v=1.76.0";
+import { ListsView } from "./lists.js?v=1.76.0";
+import { PhotosView } from "./photos.js?v=1.76.0";
+import { SettingsView } from "./settings.js?v=1.76.0";
+import { PickersView } from "./pickers.js?v=1.76.0";
+import { keepAwake } from "./wake.js?v=1.76.0";
+import { MlbView } from "./mlb.js?v=1.76.0";
+import { TravelView } from "./travel.js?v=1.76.0";
+import { NotesView } from "./notes.js?v=1.76.0";
+import { VerseView } from "./verses.js?v=1.76.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
@@ -756,7 +756,16 @@ export class SkylightPanel extends HTMLElement {
         break;
       }
       case "goto-day": this.ui.anchor = parseYmd(d.date); this.ui.view = "day"; this.ui.tab = "calendar"; this.render(); this._loadEvents(); break;
-      case "close": if (this.ui.dialog?.type === "pin") this.ui.dialog.finish(null); else this.closeDialog(); break;
+      case "close":
+        if (this.ui.dialog?.type === "pin") { this.ui.dialog.finish(null); break; }
+        // A tap beside the dialog while something is typed in it: keep it (a note half-written for Mealie was
+        // lost that way). Its own Cancel / Done / ✕ still close it.
+        if (el.classList.contains("backdrop") && this._dialogTyped()) {
+          this.$dialog.querySelector(".dialog")?.animate?.([{ transform: "translateX(0)" }, { transform: "translateX(-8px)" }, { transform: "translateX(8px)" }, { transform: "translateX(0)" }], { duration: 240 });
+          this._toast("You've typed something here. Save it, or tap Cancel to throw it away.");
+          break;
+        }
+        this.closeDialog(); break;
 
       // calendar events
       case "new-event": this.openEventDialog(null, d.date, d.hour !== undefined ? Number(d.hour) : undefined); break;
@@ -767,6 +776,7 @@ export class SkylightPanel extends HTMLElement {
       case "open-event": {
         const ev = this.visibleEvents()[Number(d.idx)];
         if (ev?.occasion) { this._toast("Birthdays and anniversaries are changed in Setup → Birthdays & anniversaries"); break; }
+        if (ev?.pending) { this._toast("Saved. It's on its way from Google Calendar (usually under a minute or two); it can be changed once it's here."); break; }
         this.openEventDialog(ev); break;
       }
       case "save-event": await this.saveEvent(); break;
@@ -1099,6 +1109,10 @@ export class SkylightPanel extends HTMLElement {
         if (!t) { this._toast("Type a note first"); return; }
         await this._mealieSet({ note_title: t }); break;
       }
+      case "mealie-note-edit": { const g = this.ui.dialog; if (g?.type === "mealie") { g.editNote = Number(d.meal); this.renderDialog(); this.shadowRoot.getElementById("mn-title")?.focus(); } break; }
+      case "mealie-note-cancel": { const g = this.ui.dialog; if (g?.type === "mealie") { g.editNote = null; this.renderDialog(); } break; }
+      case "mealie-note-save": await this._mealieNoteSave(d.meal || this.ui.dialog?.editNote); break;
+      case "mealie-serv-set": await this._mealieServSet(el); break;
       case "mealie-move-pick": { const g = this.ui.dialog; if (g?.type === "mealie") this.openMealMoveDialog(d.meal, g.date, g.slot); break; }
       case "mealmove-month": { const g = this.ui.dialog; if (g?.type === "mealmove") { g.month = new Date(g.month.getFullYear(), g.month.getMonth() + Number(d.dir), 1); this.renderDialog(); } break; }
       case "mealmove-slot": { const g = this.ui.dialog; if (g?.type === "mealmove") { g.slot = d.slot; this.renderDialog(); } break; }
@@ -1120,8 +1134,8 @@ export class SkylightPanel extends HTMLElement {
         } finally { el.disabled = false; }
         break;
       }
-      case "view-recipe": this.closeDialog(); await this.openCook(d.recipe); break;
-      case "cook": await this.openCook(d.recipe); break;
+      case "view-recipe": this.closeDialog(); await this.openCook(d.recipe, { servings: d.serv }); break;
+      case "cook": await this.openCook(d.recipe, { servings: d.serv }); break;
       case "cook-close": this.closeCook(); break;
       case "recipe-edit": if (this.cook?.r) { this.cook.edit = this._recipeEditText(this.cook.r); this.renderCook(); this.$cook.querySelector("#re-name")?.focus(); } break;
       case "recipe-edit-cancel": if (this.cook) { this.cook.edit = null; this.renderCook(); } break;
@@ -1300,6 +1314,13 @@ export class SkylightPanel extends HTMLElement {
   }
 
   // ---------- dialogs ----------
+  // Text typed into the open dialog that isn't saved: a text box whose value differs from what the dialog
+  // opened with (search boxes don't count: nothing is lost with them).
+  _dialogTyped() {
+    return [...this.$dialog.querySelectorAll("input, textarea")].some((i) =>
+      (i.tagName === "TEXTAREA" || ["text", "url", "email", "tel", ""].includes(i.getAttribute("type") || "")) &&
+      !i.readOnly && !i.disabled && i.value.trim() !== (i.defaultValue || "").trim());
+  }
   closeDialog() { this.ui.dialog = null; this.$dialog.innerHTML = ""; this._settlePage(); }
   // iPhone: the on-screen keyboard scrolls the whole page up and often leaves it there, which cuts off
   // the top, leaves a gap under the tab bar and makes taps land in the wrong place. Put it back.
