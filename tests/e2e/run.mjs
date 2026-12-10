@@ -1643,17 +1643,38 @@ const SCENARIOS = {
   // Stuck on "Reconnecting…" for five minutes while Home Assistant answers plain requests: the screen reloads itself.
   async conn_watchdog(browser, base) {
     const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T12:00:00" });
-    await p.evaluate(() => { window.RELOADS = 0; el._reloadPage = () => { window.RELOADS++; }; window.__up = true; window.fetch = async () => { if (!window.__up) throw new Error("down"); return { ok: true }; }; });
+    // _reloadNow is the actual navigation; everything before it (probe first, wait for an answer) runs for real
+    await p.evaluate(() => { window.RELOADS = 0; el._reloadNow = () => { window.RELOADS++; el._reloadWanted = false; el.render(); }; /* (the page would be gone) */ window.__up = true; window.fetch = async () => { if (!window.__up) throw new Error("down"); return { ok: true }; }; });
     await p.evaluate(() => el._onConnLost()); await wait(p, 11000);
     eq(await p.S(".connbar").count(), 1, "banner after 10 s");
     check((await text(p.S(".connbar button")))[0].includes("Reload"), "with a readable Reload button");
     // its tap runs on the finger lifting, like a chore tick: no browser click needed
-    await p.evaluate(() => { const b = el.shadowRoot.querySelector(".connbar button"); const r = b.getBoundingClientRect(); const o = { bubbles: true, composed: true, isPrimary: true, pointerId: 7, pointerType: "touch", clientX: r.left + 5, clientY: r.top + 5 }; b.dispatchEvent(new PointerEvent("pointerdown", o)); window.dispatchEvent(new PointerEvent("pointerup", o)); });
-    await wait(p, 100);
-    eq(await p.evaluate(() => window.RELOADS), 1, "the Reload button reloads on the finger lifting"); await p.evaluate(() => { window.RELOADS = 0; });
-    await wait(p, 4 * 60000);
+    const tapBanner = () => p.evaluate(() => { const b = el.shadowRoot.querySelector(".connbar button"); const r = b.getBoundingClientRect(); const o = { bubbles: true, composed: true, isPrimary: true, pointerId: 7, pointerType: "touch", clientX: r.left + 5, clientY: r.top + 5 }; b.dispatchEvent(new PointerEvent("pointerdown", o)); window.dispatchEvent(new PointerEvent("pointerup", o)); });
+    await tapBanner(); await wait(p, 200);
+    eq(await p.evaluate(() => window.RELOADS), 1, "the Reload button reloads on the finger lifting (Home Assistant answers)"); await p.evaluate(() => { window.RELOADS = 0; });
+    // Reload while nothing answers: no reload (the kiosk would show its own error page instead of this one);
+    // the banner says it's waiting, and the reload comes once Home Assistant answers
+    await wait(p, 500); // (a second tap on the same button within 300 ms counts as the same tap)
+    await p.evaluate(() => { window.__up = false; }); await tapBanner(); await wait(p, 200);
+    eq(await p.evaluate(() => window.RELOADS), 0, "Reload with no answer: no reload yet");
+    check((await text(p.S(".connbar")))[0].includes("Reloading as soon as Home Assistant answers"), "the banner says it's waiting for an answer");
+    check((await text(p.S(".connbar")))[0].includes("isn't answering yet"), "and that nothing answered");
+    await wait(p, 25000);
+    eq(await p.evaluate(() => window.RELOADS), 0, "still no reload while nothing answers");
+    await p.evaluate(() => { window.__up = true; }); await wait(p, 11000);
+    eq(await p.evaluate(() => window.RELOADS), 1, "reloaded within 10 s of Home Assistant answering"); await p.evaluate(() => { window.RELOADS = 0; });
+    // Stop cancels the wait
+    await wait(p, 500);
+    await p.evaluate(() => { window.__up = false; }); await tapBanner(); await wait(p, 200);
+    check((await text(p.S(".connbar button")))[0].includes("Stop"), "a Stop button while waiting");
+    await wait(p, 500); await tapBanner(); await wait(p, 200);
+    check((await text(p.S(".connbar button")))[0].includes("Reload"), "Stop: back to the plain banner");
+    await p.evaluate(() => { window.__up = true; }); await wait(p, 12000);
+    eq(await p.evaluate(() => window.RELOADS), 0, "nothing reloads after Stop");
+    // the watchdog: nothing in the first five minutes, then a reload once a plain request is answered
+    await wait(p, 3 * 60000);
     eq(await p.evaluate(() => window.RELOADS), 0, "no reload in the first five minutes");
-    await wait(p, 90000);
+    await wait(p, 90000); // (the stub keeps the page, so a minute later the watchdog would probe again)
     eq(await p.evaluate(() => window.RELOADS), 1, "reloaded once Home Assistant answered a plain request after five minutes");
     // Home Assistant really down: no reload, the page keeps showing what was here
     await p.evaluate(() => { window.RELOADS = 0; window.__up = false; el._probedAt = 0; }); await wait(p, 3 * 60000);
@@ -1675,7 +1696,7 @@ const SCENARIOS = {
         D.photos = ["a.jpg", "b.jpg"]; D.settings.screensaver_minutes = 10; D.lists[0].items = ["Milk", "Eggs"].map((t, i) => ({ id: "f" + i, text: t, done: false })); push();
       } });
       await p.addInitScript(() => {});
-      await p.evaluate(() => { window.__errs = []; window.addEventListener("error", (e) => window.__errs.push(e.message)); window.addEventListener("unhandledrejection", (e) => window.__errs.push("unhandled: " + (e.reason?.message || e.reason))); el._reloadPage = () => { window.RELOADS = (window.RELOADS || 0) + 1; }; });
+      await p.evaluate(() => { window.__errs = []; window.addEventListener("error", (e) => window.__errs.push(e.message)); window.addEventListener("unhandledrejection", (e) => window.__errs.push("unhandled: " + (e.reason?.message || e.reason))); el._reloadNow = () => { window.RELOADS = (window.RELOADS || 0) + 1; el._reloadWanted = false; el.render(); }; });
       p.on("pageerror", (e) => p.evaluate((m) => window.__errs?.push(m), e.message).catch(() => {}));
       p.on("framenavigated", (f) => { if (f === p.mainFrame()) console.log(`      NAVIGATED to ${f.url()}`); });
       await fuzz(p, { seed, steps, wait: (ms) => wait(p, ms), log: !!process.env.FUZZ_LOG });

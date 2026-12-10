@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 node_modules
 package-lock.json
+tools/connbench/out/
+tools/connbench/ha-config/
+tools/connbench/node_modules

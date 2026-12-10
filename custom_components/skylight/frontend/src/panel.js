@@ -1,25 +1,25 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.74.2";
-import { STYLES } from "./styles.js?v=1.74.2";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.74.2";
-import { CalendarView } from "./calendar.js?v=1.74.2";
-import { WeatherView } from "./weather.js?v=1.74.2";
-import { HomeView } from "./home.js?v=1.74.2";
-import { ChoresView } from "./chores.js?v=1.74.2";
-import { MealsView } from "./meals.js?v=1.74.2";
-import { ListsView } from "./lists.js?v=1.74.2";
-import { PhotosView } from "./photos.js?v=1.74.2";
-import { SettingsView } from "./settings.js?v=1.74.2";
-import { PickersView } from "./pickers.js?v=1.74.2";
-import { keepAwake } from "./wake.js?v=1.74.2";
-import { MlbView } from "./mlb.js?v=1.74.2";
-import { TravelView } from "./travel.js?v=1.74.2";
-import { NotesView } from "./notes.js?v=1.74.2";
-import { VerseView } from "./verses.js?v=1.74.2";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.75.0";
+import { STYLES } from "./styles.js?v=1.75.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.75.0";
+import { CalendarView } from "./calendar.js?v=1.75.0";
+import { WeatherView } from "./weather.js?v=1.75.0";
+import { HomeView } from "./home.js?v=1.75.0";
+import { ChoresView } from "./chores.js?v=1.75.0";
+import { MealsView } from "./meals.js?v=1.75.0";
+import { ListsView } from "./lists.js?v=1.75.0";
+import { PhotosView } from "./photos.js?v=1.75.0";
+import { SettingsView } from "./settings.js?v=1.75.0";
+import { PickersView } from "./pickers.js?v=1.75.0";
+import { keepAwake } from "./wake.js?v=1.75.0";
+import { MlbView } from "./mlb.js?v=1.75.0";
+import { TravelView } from "./travel.js?v=1.75.0";
+import { NotesView } from "./notes.js?v=1.75.0";
+import { VerseView } from "./verses.js?v=1.75.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
-const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen"]);
+const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
 const TAP_SLOP = 28; // px: more than this and the finger was scrolling
 
 export class SkylightPanel extends HTMLElement {
@@ -109,19 +109,21 @@ export class SkylightPanel extends HTMLElement {
   }
   // Unreachable for five minutes although Home Assistant answers plain requests: the socket's own reconnecting
   // has stalled (a wall screen sat on "Reconnecting…" for nine hours, 9 Dec 2026). A reload starts it afresh.
-  // When Home Assistant doesn't answer at all (down, or the network is), nothing is reloaded: the kiosk would
-  // land on its own error page instead of this one, which still shows what was here.
   async _connWatchdog() {
-    if (!this._lostAt || Date.now() - this._lostAt < 5 * 60000 || navigator.onLine === false) return;
+    if (!this._lostAt || Date.now() - this._lostAt < 5 * 60000 || navigator.onLine === false || this._reloadWanted) return;
     if (this._probing || Date.now() - (this._probedAt || 0) < 60000) return;
     this._probing = true; this._probedAt = Date.now();
-    let up = false;
-    try { up = (await fetch(`${URL_FRONTEND}/skylight-panel.js?probe=${Date.now()}`, { method: "HEAD", cache: "no-store" })).ok; } catch (e) { up = false; }
+    const up = await this._probeServer();
     this._probing = false;
     if (!this._lostAt) return; // came back meanwhile
     if (!up) { diag("conn-down", "no answer to a plain request either"); return; }
-    diag("conn-stuck", "reloading");
-    this._reloadPage();
+    this._reloadPage("stuck on Reconnecting");
+  }
+  // Does Home Assistant answer a plain request right now? (8 s at most: a dead network swallows requests
+  // without refusing them, and a probe that never returns would stop the next one.)
+  async _probeServer() {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
+    try { return (await fetch(`${URL_FRONTEND}/skylight-panel.js?probe=${Date.now()}`, { method: "HEAD", cache: "no-store", signal: ctl.signal })).ok; } catch (e) { return false; } finally { clearTimeout(t); }
   }
   // Proof of life: data or a reply arrived from Home Assistant while the banner thought it was unreachable.
   _connProved() {
@@ -130,6 +132,10 @@ export class SkylightPanel extends HTMLElement {
     this._onConnBack();
   }
   renderConnBanner() {
+    if (this._reloadWanted) {
+      const why = this._reloadDenied ? (navigator.onLine === false ? " This screen has no network." : " Home Assistant isn't answering yet.") : "";
+      return `<div class="connbar" role="status">⏳ <b>Reloading as soon as Home Assistant answers…</b>${why} <button data-action="reload-cancel">Stop</button></div>`;
+    }
     if (!this._lostAt || Date.now() - this._lostAt < 10000) return "";
     const since = this.fmtTime(new Date(this._lostAt));
     return `<div class="connbar" role="status">📡 <b>Can't reach Home Assistant</b> — showing what was here at ${since}. Reconnecting… <button data-action="reload-page">Reload</button></div>`;
@@ -313,12 +319,35 @@ export class SkylightPanel extends HTMLElement {
     if (this.cook || this.ui.dialog) { clearTimeout(this._updTimer); this._updTimer = setTimeout(() => this._updateAvailable(data), 60000); return false; }
     diag("update", `${PANEL_VERSION} -> ${server}`);
     try { sessionStorage.setItem("skylight.reloadedFor", server); } catch (e) { /* no storage */ }
-    this._reloadPage();
+    this._reloadPage(`update ${server}`);
     return true;
   }
   // (Two ways, noted in the diagnostics: a wall screen's Reload button once looked pressed and did nothing.)
-  _reloadPage() {
-    diag("reload", "location.reload()");
+  // Reload, but only once Home Assistant answers a plain request. A reload while it's unreachable trades this
+  // page (still showing what was here, reconnecting on its own) for the browser's error page, which the
+  // TouchKio kiosk shows once and never retries (bench of 10 Dec 2026: every outage order ended there).
+  // Until it answers, the banner says so and the probe repeats every 10 s.
+  _reloadPage(why) {
+    diag("reload", why || "asked");
+    if (this._reloadWanted) return;
+    this._reloadWanted = true; this._reloadDenied = 0; this.render();
+    const tryNow = async () => {
+      if (!this._reloadWanted) return;
+      if (await this._probeServer()) { if (this._reloadWanted) this._reloadNow(); return; }
+      if (!this._reloadWanted) return;
+      this._reloadDenied = Date.now();
+      diag("reload-wait", navigator.onLine === false ? "device offline" : "no answer");
+      this.render();
+      this._reloadTimer = setTimeout(tryNow, 10000);
+    };
+    tryNow();
+  }
+  _reloadCancel() {
+    diag("reload-cancel");
+    this._reloadWanted = false; this._reloadDenied = 0; clearTimeout(this._reloadTimer); this.render();
+  }
+  _reloadNow() {
+    diag("reload", "server answers: location.reload()");
     try { location.reload(); } catch (e) { diag("reload-fail", String(e)); }
     setTimeout(() => { diag("reload", "still here: location.replace()"); try { location.replace(location.href.split("#")[0]); } catch (e) { diag("reload-fail", String(e)); } }, 2000);
   }
@@ -850,7 +879,8 @@ export class SkylightPanel extends HTMLElement {
       case "retry-render":
         this.ui.dialog = null; this.ui.alertPop = null; this.ui.reminderPop = null; this.$dialog.innerHTML = "";
         this.render(); break;
-      case "reload-page": this._reloadPage(); break;
+      case "reload-page": this._reloadPage("Reload button"); break;
+      case "reload-cancel": this._reloadCancel(); break;
       case "screen-awake":
         try { if (el.value) localStorage.setItem("skylight.awake", "1"); else localStorage.removeItem("skylight.awake"); } catch (e) { /* private mode */ }
         keepAwake(!!el.value, "screen"); break;
@@ -1073,7 +1103,7 @@ export class SkylightPanel extends HTMLElement {
       case "mealmove-month": { const g = this.ui.dialog; if (g?.type === "mealmove") { g.month = new Date(g.month.getFullYear(), g.month.getMonth() + Number(d.dir), 1); this.renderDialog(); } break; }
       case "mealmove-slot": { const g = this.ui.dialog; if (g?.type === "mealmove") { g.slot = d.slot; this.renderDialog(); } break; }
       case "mealmove-day": await this._mealMoveTo(d.date, this.ui.dialog?.slot); break;
-      case "reload-screen": this._reloadPage(); break;
+      case "reload-screen": this._reloadPage("Setup: reload this screen"); break;
       case "mealie-remove": {
         if (!confirm("Remove this meal from the plan?")) return;
         await this._ws({ type: "skylight/mealie/remove", mealplan_id: Number(d.meal) });
@@ -1438,7 +1468,7 @@ export class SkylightPanel extends HTMLElement {
     if (!wake || done === day) return;
     try { sessionStorage.setItem("skylight.freshDay", day); } catch (e) { /* no storage */ }
     diag("fresh-start");
-    setTimeout(() => this._reloadPage(), 2000);
+    setTimeout(() => this._reloadPage("fresh start"), 2000);
   }
   openPickList(sel) {
     if (!this.$pick || this.$pick.firstChild) return;
@@ -1517,7 +1547,7 @@ export class SkylightPanel extends HTMLElement {
     }
     diag("focus-heal", `reload (${why})`);
     this._toast("The screen lost its keyboard connection. Reloading…");
-    setTimeout(() => this._reloadPage(), 1200);
+    setTimeout(() => this._reloadPage("focus heal"), 1200);
   }
   // Night dimming is for wall displays. Phones and tablets (the Home Assistant app, iPhone, iPad, Android) keep
   // their own brightness unless this screen is switched on in Setup; saved on the device.
