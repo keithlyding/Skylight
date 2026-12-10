@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES } from "./helpers.js?v=1.74.0";
-import { STYLES } from "./styles.js?v=1.74.0";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.74.0";
-import { CalendarView } from "./calendar.js?v=1.74.0";
-import { WeatherView } from "./weather.js?v=1.74.0";
-import { HomeView } from "./home.js?v=1.74.0";
-import { ChoresView } from "./chores.js?v=1.74.0";
-import { MealsView } from "./meals.js?v=1.74.0";
-import { ListsView } from "./lists.js?v=1.74.0";
-import { PhotosView } from "./photos.js?v=1.74.0";
-import { SettingsView } from "./settings.js?v=1.74.0";
-import { PickersView } from "./pickers.js?v=1.74.0";
-import { keepAwake } from "./wake.js?v=1.74.0";
-import { MlbView } from "./mlb.js?v=1.74.0";
-import { TravelView } from "./travel.js?v=1.74.0";
-import { NotesView } from "./notes.js?v=1.74.0";
-import { VerseView } from "./verses.js?v=1.74.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.74.1";
+import { STYLES } from "./styles.js?v=1.74.1";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.74.1";
+import { CalendarView } from "./calendar.js?v=1.74.1";
+import { WeatherView } from "./weather.js?v=1.74.1";
+import { HomeView } from "./home.js?v=1.74.1";
+import { ChoresView } from "./chores.js?v=1.74.1";
+import { MealsView } from "./meals.js?v=1.74.1";
+import { ListsView } from "./lists.js?v=1.74.1";
+import { PhotosView } from "./photos.js?v=1.74.1";
+import { SettingsView } from "./settings.js?v=1.74.1";
+import { PickersView } from "./pickers.js?v=1.74.1";
+import { keepAwake } from "./wake.js?v=1.74.1";
+import { MlbView } from "./mlb.js?v=1.74.1";
+import { TravelView } from "./travel.js?v=1.74.1";
+import { NotesView } from "./notes.js?v=1.74.1";
+import { VerseView } from "./verses.js?v=1.74.1";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss"]);
@@ -107,6 +107,22 @@ export class SkylightPanel extends HTMLElement {
     this._onOnline = () => { if (this._lostAt && this._hass?.connection?.connected !== false) { diag("conn-online"); this._onConnBack(); } };
     window.addEventListener("online", this._onOnline);
   }
+  // Unreachable for five minutes although Home Assistant answers plain requests: the socket's own reconnecting
+  // has stalled (a wall screen sat on "Reconnecting…" for nine hours, 9 Dec 2026). A reload starts it afresh.
+  // When Home Assistant doesn't answer at all (down, or the network is), nothing is reloaded: the kiosk would
+  // land on its own error page instead of this one, which still shows what was here.
+  async _connWatchdog() {
+    if (!this._lostAt || Date.now() - this._lostAt < 5 * 60000 || navigator.onLine === false) return;
+    if (this._probing || Date.now() - (this._probedAt || 0) < 60000) return;
+    this._probing = true; this._probedAt = Date.now();
+    let up = false;
+    try { up = (await fetch(`${URL_FRONTEND}/skylight-panel.js?probe=${Date.now()}`, { method: "HEAD", cache: "no-store" })).ok; } catch (e) { up = false; }
+    this._probing = false;
+    if (!this._lostAt) return; // came back meanwhile
+    if (!up) { diag("conn-down", "no answer to a plain request either"); return; }
+    diag("conn-stuck", "reloading");
+    this._reloadPage();
+  }
   // Proof of life: data or a reply arrived from Home Assistant while the banner thought it was unreachable.
   _connProved() {
     if (!this._lostAt) return;
@@ -196,7 +212,7 @@ export class SkylightPanel extends HTMLElement {
     this._refreshTimer = setInterval(() => { this._eventsKey = ""; this._loadEvents(); this._loadForecast(); if (this.ui.tab === "weather" || this.ui.tab === "home") this._loadWeatherFull(); this._loadWxExtra(); }, 5 * 60000);
     this._alertTimer = setInterval(() => this._loadAlerts(), 2 * 60000);
     this._lastActivity = Date.now();
-    this._idleTimer = setInterval(() => this._checkIdle(), 15000);
+    this._idleTimer = setInterval(() => { this._checkIdle(); this._connWatchdog(); }, 15000);
     if (!this._onResize) {
       this._onResize = () => {
         const portrait = this.portraitPhone;

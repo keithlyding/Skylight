@@ -1640,6 +1640,28 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  // Stuck on "Reconnecting…" for five minutes while Home Assistant answers plain requests: the screen reloads itself.
+  async conn_watchdog(browser, base) {
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T12:00:00" });
+    await p.evaluate(() => { window.RELOADS = 0; el._reloadPage = () => { window.RELOADS++; }; window.__up = true; window.fetch = async () => { if (!window.__up) throw new Error("down"); return { ok: true }; }; });
+    await p.evaluate(() => el._onConnLost()); await wait(p, 11000);
+    eq(await p.S(".connbar").count(), 1, "banner after 10 s");
+    check((await text(p.S(".connbar button")))[0].includes("Reload"), "with a readable Reload button");
+    await wait(p, 4 * 60000);
+    eq(await p.evaluate(() => window.RELOADS), 0, "no reload in the first five minutes");
+    await wait(p, 90000);
+    eq(await p.evaluate(() => window.RELOADS), 1, "reloaded once Home Assistant answered a plain request after five minutes");
+    // Home Assistant really down: no reload, the page keeps showing what was here
+    await p.evaluate(() => { window.RELOADS = 0; window.__up = false; el._probedAt = 0; }); await wait(p, 3 * 60000);
+    eq(await p.evaluate(() => window.RELOADS), 0, "nothing answers: no reload (the kiosk would show its own error page instead of this one)");
+    eq(await p.S(".connbar").count(), 1, "the banner stays");
+    // back: banner gone, no reload
+    await p.evaluate(() => { window.__up = true; el._onConnBack(); }); await wait(p, 6 * 60000);
+    eq(await p.evaluate(() => [window.RELOADS, el.shadowRoot.querySelectorAll(".connbar").length]), [0, 0], "reconnected on its own: no reload, no banner");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);

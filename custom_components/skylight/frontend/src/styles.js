@@ -605,6 +605,7 @@ label.check input { width:22px; height:22px; }
 .lgroup .av.sm { width:22px; height:22px; font-size:13px; }
 .ownerpick { width:auto; }
 .connbar { margin:4px 22px 0; padding:8px 14px; border-radius:12px; background:#5f6368; color:#fff; font-size:15px; }
+.connbar button { color:#222; background:#fff; padding:6px 14px; margin-left:8px; } /* (it drew white on white) */
 @media (max-width: 600px) { .connbar { margin:4px 12px 0; font-size:13px; } }
 .pinbanner { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 16px; border-radius:16px; background:#fff4e0; color:#6b4300; margin-bottom:12px; }
 .pinbanner .primary { margin-left:auto; }

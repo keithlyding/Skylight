@@ -1,7 +1,7 @@
 /* Skylight panel: constants and helpers shared by every part of the panel (no DOM). */
 
 export const DEFAULT_APP_NAME = "Lyding Strike";
-export const PANEL_VERSION = "1.74.0";
+export const PANEL_VERSION = "1.74.1";
 // Profile colors: each column is a color family, rows go light -> dark.
 export const MEMBER_COLORS = [
   // light
@@ -273,6 +273,7 @@ export const seasonFor = (d) => {
   return { key: "winter", emoji: "❄️", accent: "#3b82c4" };
 };
 
+export const URL_FRONTEND = "/skylight_static"; // where Home Assistant serves the panel's own files (const.py)
 // Public-domain corner pictures bundled with the panel (frontend/img/ATTRIBUTION.md says where each is from).
 export const GARLAND_PICTURES = [["/skylight_static/img/garland-1.png", "Holly with berries (vintage)"], ["/skylight_static/img/garland-2.png", "Fir branch with cones"], ["/skylight_static/img/garland-4.png", "Spruce with a cone (botanical plate)"]];
 // Christmas garlands in the corners of the screen, Dec 1 to Jan 6.
