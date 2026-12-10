@@ -3,9 +3,17 @@
 import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 import fs from "node:fs";
+import os from "node:os";
 
 const [,, name, base = "20000"] = process.argv;
 const PORT = Number(base), CTL = PORT + 1;
+// BENCH_HOST=name: the screen reaches Home Assistant by a hostname (a line in /etc/hosts this bench adds and
+// removes, which needs root): "dns-down" steps then stand for the house's DNS (Pi-hole) being dead. Open
+// connections survive that, as in real life; only new ones fail to resolve. Without it the screen uses the IP.
+const HOST = process.env.BENCH_HOST ? `${process.env.BENCH_HOST}-${PORT}.bench` : "127.0.0.1";
+// The name must resolve to a non-loopback address of this machine (Home Assistant's auth refuses a client id
+// whose name resolves to loopback): the first one found, or BENCH_HOST_IP.
+const HOST_IP = process.env.BENCH_HOST_IP || Object.values(os.networkInterfaces()).flat().find((a) => a.family === "IPv4" && !a.internal)?.address || "127.0.0.1";
 const HERE = new URL(".", import.meta.url).pathname;
 const OUT = `${process.env.BENCH_OUT || `${HERE}out`}/${name}`;
 fs.mkdirSync(OUT, { recursive: true });
@@ -13,7 +21,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const stamp = () => `${String(Math.round((Date.now() - t0) / 1000)).padStart(4)}s`;
 const say = (...a) => { const l = `${stamp()} ${a.join(" ")}`; console.log(l); fs.appendFileSync(`${OUT}/log.txt`, l + "\n"); };
-const ctl = async (m) => { await fetch(`http://127.0.0.1:${CTL}/${m}`); say(`>>> network: ${m}`); };
+const dns = (up) => { // (a lock file: several benches may edit /etc/hosts at once)
+  const lock = "/tmp/connbench-hosts.lock"; const t = Date.now();
+  for (;;) { try { fs.writeFileSync(lock, String(process.pid), { flag: "wx" }); break; } catch (e) { if (Date.now() - t > 5000) { try { fs.unlinkSync(lock); } catch (e2) { /* gone */ } } } }
+  try {
+    const hosts = fs.readFileSync("/etc/hosts", "utf8").split("\n").filter((l) => !l.endsWith(` ${HOST}`));
+    if (up) hosts.push(`${HOST_IP} ${HOST}`);
+    fs.writeFileSync("/etc/hosts", hosts.join("\n").replace(/\n*$/, "\n"));
+  } finally { try { fs.unlinkSync(lock); } catch (e) { /* gone */ } }
+};
+const ctl = async (m) => {
+  if (m === "dns-down" || m === "dns-up") { if (HOST === "127.0.0.1") { say(`>>> ${m} ignored: the screen uses the IP (set BENCH_HOST)`); return; } dns(m === "dns-up"); say(`>>> DNS: ${m === "dns-up" ? "answers again" : "dead (Pi-hole down)"}`); return; }
+  await fetch(`http://127.0.0.1:${CTL}/${m}`); say(`>>> network: ${m}`);
+};
+process.on("exit", () => { if (HOST !== "127.0.0.1") dns(false); });
+if (HOST !== "127.0.0.1") dns(true);
 
 // Scenarios: [mode, seconds] steps; "tap-reload" taps the banner's Reload; "ha-reload" presses the kiosk's F5.
 const S = {
@@ -35,6 +57,14 @@ const S = {
   "reload-while-up": [["refuse", 15], ["pass", 2], "tap-reload", ["pass", 30]],
   // outage from the very first load (kiosk boots before HA is up)
   "boot-before-ha": ["pre-refuse", ["refuse", 60], ["pass", 90]],
+  // the house DNS (Pi-hole) dies for a while; Home Assistant restarts meanwhile (new connections need a lookup);
+  // the network is back long before DNS is. Run with BENCH_HOST=ha (screen uses a name) and without (the IP).
+  "pihole-down": [["dns-down", 90], ["refuse", 30], ["pass", 120], ["dns-up", 60]],
+  // DNS dies at the same time as the network (the tower rebooting: Pi-hole, Tailscale and HA all on it)
+  "tower-reboot": [["dns-down", 0], ["refuse", 120], ["dns-up", 0], ["pass", 90]],
+  // the tower's LAN side blocked (a firewall or Tailscale netfilter change) while HA stays up for Tailscale
+  // peers: from the screen that is a black hole, then back
+  "tower-lan-blocked": [["blackhole", 240], ["pass", 120]],
 };
 const steps = S[name]; if (!steps) { console.error("scenarios: " + Object.keys(S).join(" ")); process.exit(2); }
 
@@ -42,7 +72,7 @@ const proxy = spawn("node", [`${HERE}proxy.mjs`, String(PORT), String(CTL)], { s
 await wait(500);
 if (steps[0] === "pre-refuse") { await ctl("refuse"); steps.shift(); }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox", "--proxy-server=direct://", "--proxy-bypass-list=*"] }); // (never a system proxy: the bench's names must reach the fault proxy directly)
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
 const page = await context.newPage();
 let loads = 0, navs = 0; const errs = [];
@@ -53,8 +83,8 @@ page.on("pageerror", (e) => { errs.push(String(e)); say(`[pageerror] ${String(e)
 const cdp = await context.newCDPSession(page);
 const tap = async (x, y) => { await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] }); await wait(60); await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
 
-say(`open http://127.0.0.1:${PORT}/skylight`);
-try { await page.goto(`http://127.0.0.1:${PORT}/skylight`, { waitUntil: "commit", timeout: 30000 }); } catch (e) { say(`goto: ${String(e).split("\n")[0]}`); }
+say(`open http://${HOST}:${PORT}/skylight`);
+try { await page.goto(`http://${HOST}:${PORT}/skylight`, { waitUntil: "commit", timeout: 30000 }); } catch (e) { say(`goto: ${String(e).split("\n")[0]}`); }
 
 let diagSeen = 0;
 async function status(tag = "") {
@@ -99,6 +129,7 @@ for (const step of steps) {
   }
   const [mode, secs] = step;
   await ctl(mode);
+  if (!secs) continue;
   const end = Date.now() + secs * 1000;
   let k = 0;
   while (Date.now() < end) { await wait(Math.min(5000, end - Date.now())); await status(`${mode}+${Math.round((secs * 1000 - (end - Date.now())) / 1000)}s`); if (++k === 3) await shot(`${String(n).padStart(2, "0")}-${mode}-early`); }

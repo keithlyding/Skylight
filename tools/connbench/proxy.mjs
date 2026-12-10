@@ -21,7 +21,7 @@ const server = net.createServer((client) => {
   c.up.on("data", (d) => { if (!c.frozen) client.write(d); });
   client.on("data", (d) => { if (!c.frozen) c.up.write(d); });
 });
-server.listen(Number(listenPort), "127.0.0.1", () => log(`proxy :${listenPort} -> :${target}`));
+server.listen(Number(listenPort), "0.0.0.0", () => log(`proxy :${listenPort} -> :${target}`)); // (all interfaces: a hostname that stands for the screen's route must not resolve to loopback, which Home Assistant's auth refuses)
 http.createServer((req, res) => {
   const m = req.url.slice(1);
   if (m === "status") { res.end(JSON.stringify({ mode, conns: conns.size })); return; }
