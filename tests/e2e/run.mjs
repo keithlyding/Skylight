@@ -2436,6 +2436,14 @@ const SCENARIOS = {
     const closed = await p.S("#pick .picklist").count();
     if (closed) console.log("      events:", await p.evaluate(() => window.EVLOG.join(" | ")));
     eq(closed, 0, "closed after a pick");
+    // the label's own text opens it too (a label passes its tap on to its drop-down)
+    const labelAt = await p.evaluate(() => { const s = el.shadowRoot.querySelector('select[data-change="screen-scheme"]'); const lab = s.closest("label"); if (!lab) return null; const r = lab.getBoundingClientRect(), rs = s.getBoundingClientRect(); return rs.left - r.left > 20 ? [r.left + 8, rs.top + rs.height / 2] : null; });
+    if (labelAt) {
+      await p.touchscreen.tap(labelAt[0], labelAt[1]); await p.waitForTimeout(400);
+      eq(await p.S("#pick .picklist").count(), 1, "the label's text opens the list");
+      await p.S('#pick [data-pick="close"].backdrop, #pick button[data-pick="close"]').last().tap(); await p.waitForTimeout(400);
+      eq(await p.S("#pick .picklist").count(), 0, "and Cancel closes it");
+    }
     await p.S('select[data-change="screen-scheme"]').click(); await p.waitForTimeout(300); // a mouse click works too
     eq(await p.S("#pick .picklist").count(), 1, "opened by a mouse click");
     await p.S('#pick button[data-pick="close"]').click(); await p.waitForTimeout(200);

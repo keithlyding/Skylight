@@ -409,6 +409,9 @@ export class SkylightPanel extends HTMLElement {
     // (Opened on click, after the tap's whole event sequence: opening on pointerdown put the list under the
     // finger, and the tap's own click then landed on its backdrop and closed it again.)
     // The native list opens on mousedown (a tap's synthesized one too): cancel that, then open ours on the click.
+    // A touch that already ran on lifting: its late click must not reach anything, not even through a label
+    // (CI's browser sent it to a drop-down's label, which passed it on and reopened the list just closed).
+    this.shadowRoot.addEventListener("click", (e) => { if (this._touchLate(e) && this._tapKind(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
     for (const ev of ["mousedown", "click"]) {
       this.shadowRoot.addEventListener(ev, (e) => {
         const sel = e.target.closest?.("select");
@@ -598,7 +601,8 @@ export class SkylightPanel extends HTMLElement {
   _tapKind(target) {
     const pick = target.closest?.("[data-pick]");
     if (pick && this.$pick?.contains(pick)) return pick.classList.contains("pickback") && pick !== target ? null : { kind: "pick", el: pick };
-    const sel = target.closest?.("select");
+    // A drop-down, or the label around it (a label passes its click on to the drop-down).
+    const lab = target.closest?.("label"), sel = target.closest?.("select") || (lab?.control?.tagName === "SELECT" && !target.closest("input, textarea, button") ? lab.control : null);
     if (sel) return !sel.disabled && this.pickInApp ? { kind: "select", el: sel } : null;
     const el = target.closest?.("[data-action]");
     if (!el || el.disabled) return null;
