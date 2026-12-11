@@ -647,8 +647,10 @@ export class SkylightPanel extends HTMLElement {
   // box the button just focused). A mouse's or the page's own click is never one of these.
   _touchLate(e) {
     if (!e.isTrusted || !this._tapClickUntil || Date.now() >= this._tapClickUntil) return false;
-    if (e.pointerType === "mouse" || e.sourceCapabilities?.firesTouchEvents === false) return false;
-    return true;
+    // Whether it came from a touch: the device's own word first (some Chromium builds label a touch's click
+    // "mouse"), its pointer type where the browser has no such word.
+    const caps = e.sourceCapabilities;
+    return caps ? caps.firesTouchEvents !== false : e.pointerType !== "mouse";
   }
   _tapTick(t, e, moved, held) {
     const id = t.el.dataset.chore || t.el.dataset.item || "";

@@ -2431,8 +2431,11 @@ const SCENARIOS = {
     await p.S('select[data-change="screen-scheme"]').tap(); await p.waitForTimeout(400); // a real tap: down, up, click
     eq(await p.S("#pick .picklist").count(), 1, "pick list opened by a quick tap, and stays open");
     check((await text(p.S("#pick h2")))[0].includes("This screen"), "titled after its label");
+    await p.evaluate(() => { window.EVLOG = []; const t0 = performance.now(); for (const ev of ["pointerdown", "pointerup", "pointercancel", "mousedown", "click"]) window.addEventListener(ev, (e) => { const x = e.composedPath()[0]; window.EVLOG.push(`${Math.round(performance.now() - t0)}ms ${ev} ${e.pointerType ?? "-"} touch=${e.sourceCapabilities?.firesTouchEvents} ${x?.tagName?.toLowerCase()}${x?.dataset?.pick ? "[" + x.dataset.pick + "]" : ""} pick=${!!el.$pick.firstChild}`); }, true); });
     await p.S('#pick [data-pick="dark"]').tap(); await p.waitForTimeout(300);
-    eq(await p.S("#pick .picklist").count(), 0, "closed after a pick");
+    const closed = await p.S("#pick .picklist").count();
+    if (closed) console.log("      events:", await p.evaluate(() => window.EVLOG.join(" | ")));
+    eq(closed, 0, "closed after a pick");
     await p.S('select[data-change="screen-scheme"]').click(); await p.waitForTimeout(300); // a mouse click works too
     eq(await p.S("#pick .picklist").count(), 1, "opened by a mouse click");
     await p.S('#pick button[data-pick="close"]').click(); await p.waitForTimeout(200);
