@@ -1,7 +1,7 @@
 /* Skylight panel: photos and screensaver (methods mixed into SkylightPanel). */
 
-import { parseYmd, esc } from "./helpers.js?v=1.77.0";
-import { diag } from "./diag.js?v=1.77.0";
+import { parseYmd, esc } from "./helpers.js?v=1.77.1";
+import { diag } from "./diag.js?v=1.77.1";
 
 export class PhotosView {
 
@@ -124,6 +124,11 @@ export class PhotosView {
     saver.style.setProperty("--sx", nudge()); saver.style.setProperty("--sy", nudge());
   }
 
+  // How people's names show on photos: "first" (the default), "full" or "off" (false from the old on/off switch).
+  _peopleMode() {
+    const v = this.settings.photo_people;
+    return v === false || v === "off" ? "off" : v === "full" ? "full" : "first";
+  }
   // "June 14, 2024 · Estes Park, Colorado" (either part may be missing).
   _photoCaption(item) {
     const parts = [];
@@ -132,9 +137,15 @@ export class PhotosView {
       parts.push(`<span>📅 ${esc(d.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" }))}</span>`);
     }
     if (item.place) parts.push(`<span>📍 ${esc(item.place)}</span>`);
-    // People Immich recognized and named (Setup > Photos from Immich > show people's names)
-    if (this.settings.photo_people !== false && item.people?.length) { // names come from Immich face recognition
-      const names = item.people.length > 4 ? `${item.people.slice(0, 4).join(", ")} +${item.people.length - 4}` : item.people.join(", ");
+    // People Immich recognized and named (Setup > Photos > Names of who's in the photo): first names, full
+    // names or none. Two people with the same first name keep their full names, so it's clear who's who.
+    const mode = this._peopleMode();
+    if (mode !== "off" && item.people?.length) {
+      const first = (n) => String(n).trim().split(/\s+/)[0];
+      const counts = {};
+      for (const n of item.people) counts[first(n)] = (counts[first(n)] || 0) + 1;
+      const shown = mode === "full" ? item.people : item.people.map((n) => (counts[first(n)] > 1 ? n : first(n)));
+      const names = shown.length > 4 ? `${shown.slice(0, 4).join(", ")} +${shown.length - 4}` : shown.join(", ");
       parts.push(`<span>👥 ${esc(names)}</span>`);
     }
     return parts.join("");

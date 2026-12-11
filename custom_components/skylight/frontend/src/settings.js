@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.77.0";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.77.0";
-import { MLB_TEAMS } from "./mlb.js?v=1.77.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.77.1";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.77.1";
+import { MLB_TEAMS } from "./mlb.js?v=1.77.1";
 
 export class SettingsView {
 
@@ -533,7 +533,7 @@ ${this.renderDiagCard()}
         <label class="inline">Seconds per photo <input type="number" min="5" max="600" value="${s.photo_seconds}" data-change="setting" data-key="photo_seconds"></label>
         <label class="inline">Allow photo uploads <input type="checkbox" ${s.allow_uploads !== false ? "checked" : ""} data-change="setting" data-key="allow_uploads"></label>
         <label class="inline">Show date &amp; place on photos <input type="checkbox" ${s.photo_captions !== false ? "checked" : ""} data-change="setting" data-key="photo_captions"></label>
-        <label class="inline">Show who's in the photo (Immich) <input type="checkbox" ${s.photo_people !== false ? "checked" : ""} data-change="setting" data-key="photo_people"></label>
+        <label class="inline">Names of who's in the photo (Immich) <select data-change="setting" data-key="photo_people">${[["first", "First names"], ["full", "Full names"], ["off", "Off"]].map(([v, l]) => `<option value="${v}" ${this._peopleMode() === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       </section>`;
   }
 

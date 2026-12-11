@@ -1,10 +1,10 @@
 /* Skylight panel: meals, Mealie and cook mode (methods mixed into SkylightPanel). */
 
-import { PANEL_VERSION, MEAL_SLOTS, ymd, parseYmd, addDays, sameDay, esc } from "./helpers.js?v=1.77.0";
+import { PANEL_VERSION, MEAL_SLOTS, ymd, parseYmd, addDays, sameDay, esc } from "./helpers.js?v=1.77.1";
 
 const COOK_IDLE_MS = 60 * 60000; // cook mode asks "Still cooking?" after an hour without a touch
 const COOK_ASK_MS = 60000; // and a minute later, with no answer, the screensaver comes on over the recipe
-import { keepAwake } from "./wake.js?v=1.77.0";
+import { keepAwake } from "./wake.js?v=1.77.1";
 
 export class MealsView {
   async _loadMealie() {
@@ -487,7 +487,7 @@ export class MealsView {
     const r = c.r, f = this._cookFactor();
     const unscalable = f !== 1 && r.ingredients.some((i) => !i.scalable && /\d/.test(i.text));
     const serv = r.servings
-      ? `<div class="ckserv"><button data-action="cook-serv" data-d="-1" aria-label="Fewer servings">−</button><span><b>${Math.round(c.servings * 10) / 10}</b> servings${c.servings !== r.servings ? `<small>recipe makes ${Math.round(r.servings * 10) / 10}</small>` : ""}</span><button data-action="cook-serv" data-d="1" aria-label="More servings">+</button>${c.servings !== r.servings ? `<button class="reset" data-action="cook-serv" data-d="0">As written</button>` : ""}</div>`
+      ? `<div class="ckserv"><button data-action="cook-serv" data-d="-1" aria-label="Fewer servings">−</button><span><b>${Math.round(c.servings * 10) / 10}</b> servings${c.servings !== r.servings ? `<small>recipe makes ${Math.round(r.servings * 10) / 10}</small>` : ""}</span><button data-action="cook-serv" data-d="1" aria-label="More servings">+</button><button class="reset" data-action="cook-serv" data-d="0" ${c.servings !== r.servings ? "" : `style="visibility:hidden" disabled tabindex="-1" aria-hidden="true"`}>As written</button></div>`
       : `<div class="seg ckmult">${[0.5, 1, 1.5, 2, 3].map((m) => `<button class="${c.mult === m ? "on" : ""}" data-action="cook-mult" data-m="${m}">×${m === 0.5 ? "½" : m === 1.5 ? "1½" : m}</button>`).join("")}</div>`;
     let lastSec = null;
     const ings = r.ingredients.map((i, k) => {

@@ -421,11 +421,25 @@ const SCENARIOS = {
 
 
   async photopeople(browser, base) {
+    // Names on photos: first names (the default), full names or none, chosen in Setup.
     const p = await open(browser, base);
-    const cap = () => p.evaluate(() => el._photoCaption({ taken: "2025-07-04", place: "Paris, France", people: ["Alex", "Jordan", "Sam", "Ava", "Leo"] }));
-    check((await cap()).includes("👥 Alex, Jordan, Sam, Ava +1"), "people in the caption (first four, then +N)");
+    const people = ["Alex Rivera", "Jordan Rivera", "Sam Lee", "Ava Rivera", "Leo Rivera"];
+    const cap = (list = people) => p.evaluate((l) => el._photoCaption({ taken: "2025-07-04", place: "Paris, France", people: l }), list);
+    check((await cap()).includes("👥 Alex, Jordan, Sam, Ava +1"), `first names by default (first four, then +N): ${await cap()}`);
+    check((await cap(["Sam Lee", "Sam Ortiz", "Ava Rivera"])).includes("👥 Sam Lee, Sam Ortiz, Ava"), "two with the same first name keep their full names");
+    check((await cap(["Leo"])).includes("👥 Leo"), "a one-word name stays as it is");
+    await p.evaluate(() => { D.settings.photo_people = true; push(); }); await p.waitForTimeout(200);
+    check((await cap()).includes("👥 Alex, Jordan"), "the old 'on' means first names");
+    await p.evaluate(() => { el.ui.tab = "settings"; el.ui.setupTab = "photos"; el.render(); }); await p.waitForTimeout(300);
+    const sel = p.locator("skylight-panel").locator('select[data-key="photo_people"]');
+    eq(await sel.inputValue(), "first", "Setup shows First names");
+    await sel.selectOption("full"); await p.waitForTimeout(300);
+    eq(await p.evaluate(() => D.settings.photo_people), "full", "saved");
+    check((await cap()).includes("👥 Alex Rivera, Jordan Rivera, Sam Lee, Ava Rivera +1"), "full names");
+    await sel.selectOption("off"); await p.waitForTimeout(300);
+    check(!(await cap()).includes("👥"), "off: no names");
     await p.evaluate(() => { D.settings.photo_people = false; push(); }); await p.waitForTimeout(200);
-    check(!(await cap()).includes("👥"), "can be turned off in Setup");
+    check(!(await cap()).includes("👥"), "the old 'off' still means off");
     eq(p.errors, [], "page errors");
     await p.context().close();
   },
@@ -1831,6 +1845,18 @@ const SCENARIOS = {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
       eq(await p.evaluate(() => window.RUNS), [], `${label}: a drag that starts on a button doesn't press it`);
     }
+    // Taps in quick succession each run: nothing waits between touches (the late-click window only drops the
+    // browser's own leftover click from a touch that already ran).
+    await p.evaluate(() => { window.__noclick?.(); window.__noclick = null; el.closeDialog(); return el.openCook("r1"); }); await p.waitForTimeout(600);
+    const plus = await at('[data-action="cook-serv"][data-d="1"]');
+    const s0 = await p.evaluate(() => el.cook.servings);
+    const plusAt = () => p.evaluate(() => { const r = el.$cook.querySelector('[data-action="cook-serv"][data-d="1"]').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; });
+    const where0 = await plusAt();
+    for (let k = 0; k < 5; k++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: plus[0], y: plus[1], id: 1 }] }); await p.waitForTimeout(40); await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(110); }
+    await p.waitForTimeout(500);
+    eq(await p.evaluate(() => el.cook.servings) - s0, 5, "five taps on + in under a second: five more servings");
+    eq(await plusAt(), where0, "+ stayed where it was (the next tap lands on it again)");
+    await p.evaluate(() => el.closeCook());
     // A touch's own click can come late on a slow machine (more than 0.7 s in CI): it's ignored for 2 s, a
     // mouse's click never is, and a click the page makes itself never is.
     const late = await p.evaluate(async () => { el._tapClickUntil = Date.now() + 2000; const touch = { isTrusted: true, pointerType: "touch" };

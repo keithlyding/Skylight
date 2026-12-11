@@ -614,7 +614,10 @@ label.check input { width:22px; height:22px; }
 .rcardmini .ago { display:block; font-size:12px; opacity:.7; font-weight:400; }
 .meal .mserv, .tserv { font-weight:600; opacity:.85; }
 .tonight .tserv { display:block; }
-.ckserv small { display:block; font-size:12px; opacity:.75; font-weight:400; }
+/* "recipe makes 4" hangs under the number without taking width: − and + never move as the servings change,
+   or the next quick tap on + would land on the button beside it (11 Dec 2026). */
+.ckserv span { position:relative; white-space:nowrap; }
+.ckserv small { position:absolute; left:50%; top:100%; transform:translateX(-50%); white-space:nowrap; font-size:12px; opacity:.75; font-weight:400; }
 .connbar { margin:4px 22px 0; padding:8px 14px; border-radius:12px; background:#5f6368; color:#fff; font-size:15px; }
 .connbar button { color:#222; background:#fff; padding:6px 14px; margin-left:8px; } /* (it drew white on white) */
 @media (max-width: 600px) { .connbar { margin:4px 12px 0; font-size:13px; } }
