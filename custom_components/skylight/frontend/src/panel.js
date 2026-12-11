@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.76.0";
-import { STYLES } from "./styles.js?v=1.76.0";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.76.0";
-import { CalendarView } from "./calendar.js?v=1.76.0";
-import { WeatherView } from "./weather.js?v=1.76.0";
-import { HomeView } from "./home.js?v=1.76.0";
-import { ChoresView } from "./chores.js?v=1.76.0";
-import { MealsView } from "./meals.js?v=1.76.0";
-import { ListsView } from "./lists.js?v=1.76.0";
-import { PhotosView } from "./photos.js?v=1.76.0";
-import { SettingsView } from "./settings.js?v=1.76.0";
-import { PickersView } from "./pickers.js?v=1.76.0";
-import { keepAwake } from "./wake.js?v=1.76.0";
-import { MlbView } from "./mlb.js?v=1.76.0";
-import { TravelView } from "./travel.js?v=1.76.0";
-import { NotesView } from "./notes.js?v=1.76.0";
-import { VerseView } from "./verses.js?v=1.76.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.77.0";
+import { STYLES } from "./styles.js?v=1.77.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.77.0";
+import { CalendarView } from "./calendar.js?v=1.77.0";
+import { WeatherView } from "./weather.js?v=1.77.0";
+import { HomeView } from "./home.js?v=1.77.0";
+import { ChoresView } from "./chores.js?v=1.77.0";
+import { MealsView } from "./meals.js?v=1.77.0";
+import { ListsView } from "./lists.js?v=1.77.0";
+import { PhotosView } from "./photos.js?v=1.77.0";
+import { SettingsView } from "./settings.js?v=1.77.0";
+import { PickersView } from "./pickers.js?v=1.77.0";
+import { keepAwake } from "./wake.js?v=1.77.0";
+import { MlbView } from "./mlb.js?v=1.77.0";
+import { TravelView } from "./travel.js?v=1.77.0";
+import { NotesView } from "./notes.js?v=1.77.0";
+import { VerseView } from "./verses.js?v=1.77.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
@@ -410,13 +410,14 @@ export class SkylightPanel extends HTMLElement {
         const sel = e.target.closest?.("select");
         if (!sel || sel.disabled || !this.pickInApp) return;
         e.preventDefault(); e.stopPropagation();
-        if (ev === "click") this.openPickList(sel);
+        if (ev === "click" && !this._touchLate(e)) this.openPickList(sel); // (a touch opened it on lifting)
       }, true);
     }
     this.shadowRoot.addEventListener("keydown", (e) => {
       const sel = e.target.closest?.("select");
       if (sel && !sel.disabled && this.pickInApp && [" ", "Enter", "ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); this.openPickList(sel); }
     }, true);
+    this.shadowRoot.addEventListener("mousedown", (e) => { if (this._touchLate(e)) e.preventDefault(); }, true);
     this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
     this.shadowRoot.addEventListener("focusout", () => this._settlePage()); // keyboard closing
     // Kiosk keyboard: show it while a text box has focus (see kbEntity).
@@ -448,7 +449,8 @@ export class SkylightPanel extends HTMLElement {
     this.shadowRoot.addEventListener("pointerdown", (e) => {
       if (!this.ui.saver || !e.target.closest?.(".saver")) return;
       diag("tap", "saver-off");
-      this.stopSaver(); this._saverTap = true; this._suppressClickUntil = Date.now() + 2000; // (shortened once the finger lifts)
+      this.stopSaver(true); this._saverTap = true; this._suppressClickUntil = Date.now() + 2000; // (shortened once the finger lifts)
+      this.render(); // the screen underneath was drawn before the screensaver came (held until the finger lifts)
     }, { passive: true, capture: true });
     // The held-back redraw runs once the tap's click has been delivered (Chrome sends the click a moment after
     // pointerup, as a separate event): redrawing at pointerup itself replaced the tapped element first, and the
@@ -458,6 +460,7 @@ export class SkylightPanel extends HTMLElement {
     for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => {
       this._fingerDown = 0;
       if (this._saverTap) { this._saverTap = false; this._suppressClickUntil = Date.now() + 300; } // the touch that cleared the screensaver ends here
+      if (this._saverLeft) setTimeout(() => this._clearSaverLayer(), 0); // its hidden layer can go now
       if (this._renderWhenUp) { clearTimeout(this._renderLater); this._renderLater = setTimeout(heldRedraw, 400); }
     }, { capture: true });
     this.shadowRoot.addEventListener("click", () => { if (this._renderWhenUp) setTimeout(heldRedraw, 0); }, { capture: true }); // after the click's own handlers
@@ -465,6 +468,8 @@ export class SkylightPanel extends HTMLElement {
     // a touch that drifts a little becomes a scroll in the browser's eyes (it cancels the pointer, no click), and
     // one held a bit long becomes a long-press (no click either). Both are still a tap to a child.
     this.shadowRoot.addEventListener("pointerdown", (e) => this._tapStart(e), { passive: true, capture: true });
+    this.shadowRoot.addEventListener("pointerdown", (e) => this._stuckCheck(e), { passive: true, capture: true });
+    for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, (e) => this._downs?.delete(e.pointerId), { capture: true });
     this.shadowRoot.addEventListener("pointermove", (e) => { const t = this._taps?.get(e.pointerId); if (t) { t.x1 = e.clientX; t.y1 = e.clientY; } }, { passive: true, capture: true });
     for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, (e) => this._tapEnd(e), { capture: true });
     // iPhone: an up/down drag that starts on the header or the tab bar would rubber-band the whole page.
@@ -569,15 +574,50 @@ export class SkylightPanel extends HTMLElement {
     if (c) { c.classList.remove("swipe-l", "swipe-r"); void c.offsetWidth; c.classList.add(forward ? "swipe-l" : "swipe-r"); }
   }
 
+  // Every button acts on the finger lifting, not on the browser's click. A wall screen's browser once stopped
+  // making clicks altogether after the screensaver was cleared (11 Dec 2026): it logged every touch for half an
+  // hour, but only chore ticks (which already worked this way) did anything. So the page never waits for a click
+  // from a touch. Tick buttons also count a touch that drifted into a scroll (the browser cancels it) or was held
+  // a bit long: both are still a tap to a child. Everything else needs a clean lift.
   // One entry per finger, so two children ticking at the same moment (or a resting palm) don't cancel each other.
   _tapStart(e) {
     if (e.pointerType === "mouse") return; // a mouse click is reliable as it is
     const taps = (this._taps ||= new Map());
     taps.delete(e.pointerId);
     if (taps.size > 4) taps.clear(); // fingers whose lift was never seen
-    const el = e.target.closest?.("[data-action]");
-    if (!el || !TAP_ACTIONS.has(el.dataset.action) || el.disabled) return;
-    taps.set(e.pointerId, { el, x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, t: Date.now() });
+    const kind = this._tapKind(e.target);
+    if (!kind) return;
+    taps.set(e.pointerId, { ...kind, x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, t: Date.now() });
+  }
+  // What a touch on this spot would press: {kind, el}, or null for nothing (or a native control: text boxes,
+  // links, labels, the parts of a dialog that aren't buttons).
+  _tapKind(target) {
+    const pick = target.closest?.("[data-pick]");
+    if (pick && this.$pick?.contains(pick)) return pick.classList.contains("pickback") && pick !== target ? null : { kind: "pick", el: pick };
+    const sel = target.closest?.("select");
+    if (sel) return !sel.disabled && this.pickInApp ? { kind: "select", el: sel } : null;
+    const el = target.closest?.("[data-action]");
+    if (!el || el.disabled) return null;
+    if (TAP_ACTIONS.has(el.dataset.action)) return { kind: "tick", el };
+    if (el.classList.contains("backdrop") && target !== el) return null; // inside the dialog, not beside it
+    if (el.matches("input, textarea, option, a[href], label, summary")) return null;
+    const ctl = target.closest("input, textarea, a[href], label, summary");
+    if (ctl && ctl !== el && el.contains(ctl)) return null; // a text box or a link inside a tappable card
+    return { kind: "button", el };
+  }
+  // Safety net: a touch whose lift never came, while the screen is tapped again and again, means the browser's
+  // touch handling is stuck for this page (a reload cleared it on 11 Dec 2026). Three such taps within two
+  // minutes: note it and reload (the reload waits until Home Assistant answers; see _reloadPage).
+  _stuckCheck(e) {
+    if (e.pointerType === "mouse") return;
+    const now = Date.now(), downs = (this._downs ||= new Map());
+    const stuck = [...downs.values()].some((t0) => now - t0 > 10000);
+    downs.set(e.pointerId, now);
+    if (downs.size > 12) downs.delete(downs.keys().next().value);
+    if (!stuck) return;
+    this._stuckTaps = (this._stuckTaps || []).filter((t) => now - t < 120000).concat(now);
+    diag("touch-stuck", `a touch has had no lift for 10 s (${this._stuckTaps.length}/3)`);
+    if (this._stuckTaps.length >= 3) { this._stuckTaps = []; downs.clear(); this._reloadPage("touch stuck"); }
   }
   _tapEnd(e) {
     const t = this._taps?.get(e.pointerId);
@@ -587,6 +627,26 @@ export class SkylightPanel extends HTMLElement {
     const moved = Math.hypot(x - t.x0, y - t.y0), held = Date.now() - t.t;
     if (moved > TAP_SLOP || held > 2500) return; // a real scroll or a rest, not a tap
     if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) return; // a swipe or a drag just ended
+    // A hold or a drag that started on this spot (their own pointerup handlers run after this one).
+    if (this._holdFired || this._drag || this._mdrag?.active) return;
+    if (t.kind !== "tick" && e.type !== "pointerup") return; // the browser took the touch over (a scroll): no tap
+    if (t.kind === "tick") return this._tapTick(t, e, moved, held);
+    if (!t.el.isConnected) return; // redrawn under the finger: leave it to the click, if one comes
+    diag("tap-run", `${t.kind === "button" ? t.el.dataset.action : t.kind} ${Math.round(moved)}px ${held}ms`);
+    if (t.kind === "pick") { t.el.click(); this._tapClickUntil = Date.now() + 700; return; } // (the list's own handler)
+    this._tapClickUntil = Date.now() + 700; // the browser's own click for this tap, if it comes, must not run it again
+    if (t.kind === "select") { this.openPickList(t.el); return; }
+    this._run(t.el.dataset.action, t.el);
+  }
+  // The browser's own events for a touch that already ran on lifting: its click (which may land on whatever is
+  // under the spot by now) and the mousedown before it (which would move focus to the tapped button, away from a
+  // box the button just focused). A mouse's or the page's own click is never one of these.
+  _touchLate(e) {
+    if (!e.isTrusted || !this._tapClickUntil || Date.now() >= this._tapClickUntil) return false;
+    if (e.pointerType === "mouse" || e.sourceCapabilities?.firesTouchEvents === false) return false;
+    return true;
+  }
+  _tapTick(t, e, moved, held) {
     const id = t.el.dataset.chore || t.el.dataset.item || "";
     if (!t.el.isConnected) { // redrawn under the finger after all: the same button, in its new copy
       const idAttr = t.el.dataset.chore ? "chore" : "item";
@@ -594,7 +654,7 @@ export class SkylightPanel extends HTMLElement {
       if (!t.el) return;
     }
     const key = `${t.el.dataset.action}|${id}`;
-    this._tapClickUntil = Date.now() + 300; // the browser's own click for this tap (if it comes) must not run it again
+    this._tapClickUntil = Date.now() + 700; // the browser's own click for this tap (if it comes) must not run it again
     if (this._lastTap && this._lastTap.key === key && Date.now() - this._lastTap.at < 300) { diag("tap-dup", key); return; } // a double tap means "done", not "done, undone"
     this._lastTap = { key, at: Date.now() };
     diag("tap-run", `${t.el.dataset.action} ${Math.round(moved)}px ${held}ms ${e.type}`);
@@ -606,7 +666,7 @@ export class SkylightPanel extends HTMLElement {
     if (!el) return;
     // A tick button already ran on the finger lifting (_tapEnd): this is that tap's own click, which may land on
     // whatever is under the spot now (a pop-up's OK closes it, and the click would open the calendar cell below).
-    if (this._tapClickUntil && Date.now() < this._tapClickUntil) { e.stopPropagation(); e.preventDefault(); return; }
+    if (this._touchLate(e)) { e.stopPropagation(); e.preventDefault(); return; }
     if (el.classList.contains("backdrop") && e.target !== el) return;
     e.stopPropagation();
     this._run(el.dataset.action, el);
@@ -1511,6 +1571,7 @@ export class SkylightPanel extends HTMLElement {
       const b = e.target.closest("[data-pick]");
       if (!b) return;
       e.stopPropagation();
+      if (this._touchLate(e)) return; // a touch's own late click (it ran on lifting)
       done(b.dataset.pick === "close" ? null : b.dataset.pick);
     });
     this.$pick.querySelector("button.on, .pickopts button")?.focus?.();

@@ -1783,6 +1783,98 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  async no_clicks(browser, base) {
+    // The kitchen screen's browser once made no clicks at all after the screensaver was cleared (11 Dec 2026):
+    // touches arrived, clicks never did, and only chore ticks worked. Every button must work from the touch alone,
+    // and nothing may run twice when the browser's click does come.
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T12:00:00", ctx: { hasTouch: true } });
+    const cdp = await p.context().newCDPSession(p);
+    const tap = async (x, y, hold = 60) => { await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] }); await p.waitForTimeout(hold); await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(450); };
+    const at = (sel, text) => p.evaluate(([s, t]) => { const e = [...el.shadowRoot.querySelectorAll(s)].find((x) => x.getClientRects().length && (!t || x.textContent.includes(t))); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [sel, text || ""]);
+    const tapOn = async (sel, text) => { const c = await at(sel, text); check(!!c, `on screen: ${sel} ${text || ""}`); await tap(c[0], c[1]); };
+    for (const clicks of [false, true]) {
+      const label = clicks ? "with clicks" : "without clicks";
+      await p.evaluate((on) => { window.__noclick?.(); if (!on) { const f = (e) => { if (e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }; window.addEventListener("click", f, true); window.__noclick = () => window.removeEventListener("click", f, true); } else window.__noclick = null; el.closeDialog(); el.ui.tab = "home"; el.render(); window.RUNS = []; if (!el.__wrapped) { el.__wrapped = true; const r = el._run.bind(el); el._run = (a, x) => { window.RUNS.push(a); return r(a, x); }; } }, clicks);
+      await p.waitForTimeout(300);
+      await tapOn('[data-action="tab"][data-tab="calendar"]');
+      eq(await p.evaluate(() => el.ui.tab), "calendar", `${label}: a tab`);
+      await tapOn('[data-action="new-event"]');
+      eq(await p.evaluate(() => el.ui.dialog?.type), "event", `${label}: + Event opens the editor`);
+      // a select opens the screen's own list, and a choice in it is taken
+      const selC = await at("#ev-cal");
+      if (selC && await p.evaluate(() => el.pickInApp)) {
+        await tap(selC[0], selC[1]);
+        eq(await p.evaluate(() => !!el.$pick.firstChild), true, `${label}: a drop-down opens its list`);
+        const want = await p.evaluate(() => [...el.shadowRoot.querySelectorAll("#pick .pickopts button")].find((b) => !b.classList.contains("on"))?.dataset.pick);
+        const c = await p.evaluate((v) => { const b = [...el.shadowRoot.querySelectorAll("#pick .pickopts button")].find((x) => x.dataset.pick === v); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, want);
+        await tap(c[0], c[1]);
+        eq(await p.evaluate(() => [!!el.$pick.firstChild, el.shadowRoot.getElementById("ev-cal").value]), [false, want], `${label}: the choice is taken`);
+      }
+      // a tap inside the dialog (not on a button) doesn't close it; its Cancel does
+      await tapOn(".dialog h2");
+      eq(await p.evaluate(() => el.ui.dialog?.type), "event", `${label}: a tap on the dialog's title leaves it open`);
+      await tapOn('.dialog [data-action="close"]');
+      eq(await p.evaluate(() => el.ui.dialog), null, `${label}: Cancel closes it`);
+      // chores still tick
+      await tapOn('[data-action="tab"][data-tab="chores"]');
+      const before = await p.evaluate(() => JSON.stringify(D.chores.map((x) => x.completions)));
+      await tapOn('[data-action="toggle-chore"]'); await p.waitForTimeout(300);
+      check(before !== await p.evaluate(() => JSON.stringify(D.chores.map((x) => x.completions))), `${label}: a chore ticks`);
+      // nothing ran twice
+      const runs = await p.evaluate(() => window.RUNS);
+      eq(runs.filter((a) => a === "new-event").length, 1, `${label}: + Event ran once (${runs.join(",")})`);
+      // a scroll that starts on a button isn't a tap
+      await p.evaluate(() => { window.RUNS = []; });
+      const c = await at('[data-action="tab"][data-tab="meals"]');
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c[0], y: c[1], id: 1 }] });
+      for (let k = 1; k <= 5; k++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: c[0], y: c[1] - k * 12, id: 1 }] }); await p.waitForTimeout(16); }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
+      eq(await p.evaluate(() => window.RUNS), [], `${label}: a drag that starts on a button doesn't press it`);
+    }
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  async saver_layer_waits_for_lift(browser, base) {
+    // The touch that clears the screensaver: the layer hides at once and lets touches through, and is removed
+    // only once the finger lifts; the screen underneath is redrawn.
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T21:00:00", ctx: { hasTouch: true }, setup: () => { D.photos = ["a.jpg", "b.jpg"]; push(); } });
+    await p.evaluate(() => el.startSaver()); await p.waitForTimeout(600);
+    eq(await p.evaluate(() => !!el.ui.saver && !!el.$saver.firstChild), true, "screensaver on");
+    const cdp = await p.context().newCDPSession(p);
+    await p.evaluate(() => { window.R0 = performance.now(); window.RENDERED = 0; const r = el._render.bind(el); el._render = () => { window.RENDERED++; return r(); }; });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 640, y: 450, id: 1 }] }); await p.waitForTimeout(200);
+    eq(await p.evaluate(() => [el.ui.saver, !!el.$saver.firstChild, el.$saver.style.visibility, el.$saver.style.pointerEvents]), [false, true, "hidden", "none"], "finger down: hidden, still there, lets touches through");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(700);
+    eq(await p.evaluate(() => [!!el.$saver.firstChild, el.$saver.style.visibility]), [false, ""], "finger up: gone");
+    check(await p.evaluate(() => window.RENDERED > 0), "the screen underneath was redrawn");
+    // it comes back cleanly
+    await p.evaluate(() => el.startSaver()); await p.waitForTimeout(600);
+    eq(await p.evaluate(() => [!!el.$saver.firstChild, el.$saver.style.visibility]), [true, ""], "the next screensaver shows");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  async touch_stuck_reloads(browser, base) {
+    // A touch whose lift never came while the screen is tapped again and again: three times in two minutes
+    // and the page reloads (once Home Assistant answers).
+    const p = await open(browser, base, { width: 1300, height: 912, at: "2026-10-17T12:00:00" });
+    await p.evaluate(() => { window.RELOADS = []; el._reloadPage = (why) => window.RELOADS.push(why); });
+    const down = (id) => p.evaluate((i) => el._stuckCheck({ pointerType: "touch", pointerId: i }), id);
+    await down(1); await down(2); await p.evaluate(() => el._downs.delete(2)); // normal taps
+    eq(await p.evaluate(() => window.RELOADS), [], "ordinary taps: nothing");
+    await p.evaluate(() => { el._downs.set(1, Date.now() - 11000); }); // finger 1 never lifted
+    await down(3); await p.evaluate(() => el._downs.delete(3)); await down(4); await p.evaluate(() => el._downs.delete(4));
+    eq(await p.evaluate(() => window.RELOADS), [], "two taps past a stuck touch: not yet");
+    await down(5);
+    eq(await p.evaluate(() => window.RELOADS), ["touch stuck"], "the third reloads");
+    // the weather source's own list of forecasts is respected (no error in Home Assistant's log)
+    const asked = await p.evaluate(async () => { const n0 = window.calls.length; const e = Object.keys(el._hass.states).find((k) => k.startsWith("weather.")); el._hass.states[e] = { ...el._hass.states[e], attributes: { ...el._hass.states[e].attributes, supported_features: 3 } }; const r = await el._forecastType(e, "twice_daily"); return [r, window.calls.slice(n0).filter((c) => c.service === "get_forecasts").length]; });
+    eq(asked, [null, 0], "no twice-daily request to a weather entity without it");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);

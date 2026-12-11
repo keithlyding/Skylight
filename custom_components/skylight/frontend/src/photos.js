@@ -1,7 +1,7 @@
 /* Skylight panel: photos and screensaver (methods mixed into SkylightPanel). */
 
-import { parseYmd, esc } from "./helpers.js?v=1.76.0";
-import { diag } from "./diag.js?v=1.76.0";
+import { parseYmd, esc } from "./helpers.js?v=1.77.0";
+import { diag } from "./diag.js?v=1.77.0";
 
 export class PhotosView {
 
@@ -61,6 +61,7 @@ export class PhotosView {
     if (this.ui.saver || this.popupHoldsScreen) return;
     this.relock();
     this.ui.saver = true; // guard against double start while loading
+    clearTimeout(this._saverLeftTimer); this._saverLeft = false; this.$saver.style.visibility = ""; this.$saver.style.pointerEvents = "";
     this._syncKbButton(); // (no keyboard button over the screensaver)
     let photos = [];
     try { photos = await this._photoUrls(); } catch (e) { console.warn(e); }
@@ -79,9 +80,22 @@ export class PhotosView {
     clearInterval(this._slideTimer);
     this._slideTimer = setInterval(() => this._nextSlide(), Math.max(5, Number(this.settings.photo_seconds || 15)) * 1000);
   }
-  stopSaver() {
-    this.ui.saver = false; this.$saver.innerHTML = ""; clearInterval(this._slideTimer); this._lastActivity = Date.now();
+  // keepLayer: the touch that clears it is still on the glass. The layer is only hidden (and lets touches
+  // through) until that finger lifts; pulling it out from under a finger mid-touch is suspected of leaving the
+  // kiosk browser making no more clicks (11 Dec 2026).
+  stopSaver(keepLayer = false) {
+    this.ui.saver = false; clearInterval(this._slideTimer); this._lastActivity = Date.now();
+    if (keepLayer) {
+      this.$saver.style.visibility = "hidden"; this.$saver.style.pointerEvents = "none"; this._saverLeft = true;
+      clearTimeout(this._saverLeftTimer); this._saverLeftTimer = setTimeout(() => this._clearSaverLayer(), 3000); // (a lift never seen)
+    } else this._clearSaverLayer();
     this._syncKbButton();
+  }
+  _clearSaverLayer() {
+    clearTimeout(this._saverLeftTimer);
+    this._saverLeft = false;
+    if (this.ui.saver) return; // started again meanwhile
+    this.$saver.innerHTML = ""; this.$saver.style.visibility = ""; this.$saver.style.pointerEvents = "";
   }
   _nextSlide() {
     const a = this.shadowRoot.getElementById("sv-a"), b = this.shadowRoot.getElementById("sv-b"), bg = this.shadowRoot.getElementById("sv-bg");

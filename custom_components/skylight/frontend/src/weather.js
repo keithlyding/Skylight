@@ -1,6 +1,6 @@
 /* Skylight panel: weather tab, alerts and hints (methods mixed into SkylightPanel). */
 
-import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.76.0";
+import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.77.0";
 
 export class WeatherView {
 
@@ -440,6 +440,11 @@ export class WeatherView {
     const key = `${entity}|${type}`;
     this._noForecast = this._noForecast || new Set();
     if (this._noForecast.has(key)) return null;
+    // The entity says which forecasts it has (WeatherEntityFeature: daily 1, hourly 2, twice daily 4): don't ask
+    // for one it lacks, which Home Assistant logs as an error on every page load.
+    const bit = { daily: 1, hourly: 2, twice_daily: 4 }[type];
+    const feats = this._hass.states?.[entity]?.attributes?.supported_features;
+    if (bit && typeof feats === "number" && !(feats & bit)) { this._noForecast.add(key); return null; }
     try {
       const res = await this._hass.callWS({ type: "call_service", domain: "weather", service: "get_forecasts",
         service_data: { type }, target: { entity_id: entity }, return_response: true });
