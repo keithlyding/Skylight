@@ -1831,6 +1831,12 @@ const SCENARIOS = {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await p.waitForTimeout(400);
       eq(await p.evaluate(() => window.RUNS), [], `${label}: a drag that starts on a button doesn't press it`);
     }
+    // A touch's own click can come late on a slow machine (more than 0.7 s in CI): it's ignored for 2 s, a
+    // mouse's click never is, and a click the page makes itself never is.
+    const late = await p.evaluate(async () => { el._tapClickUntil = Date.now() + 2000; const touch = { isTrusted: true, pointerType: "touch" };
+      const r = [el._touchLate(touch), el._touchLate({ isTrusted: true, pointerType: "mouse" }), el._touchLate({ isTrusted: false, pointerType: "" })];
+      await new Promise((ok) => setTimeout(ok, 1500)); r.push(el._touchLate(touch)); await new Promise((ok) => setTimeout(ok, 700)); r.push(el._touchLate(touch)); return r; });
+    eq(late, [true, false, false, true, false], "a touch's late click is ignored for 2 s, a mouse's never");
     eq(p.errors, [], "no page errors");
     await p.context().close();
   },

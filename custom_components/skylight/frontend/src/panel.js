@@ -21,6 +21,10 @@ import { VerseView } from "./verses.js?v=1.77.0";
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
 const TAP_SLOP = 28; // px: more than this and the finger was scrolling
+// How long after a touch ran on lifting its own click may still arrive. Every touch on a button runs on lifting,
+// so such a click is never needed; on a slow machine it came more than 0.7 s late and reopened a drop-down
+// that the touch had just closed (CI, 11 Dec 2026).
+const LATE_CLICK_MS = 2000;
 
 export class SkylightPanel extends HTMLElement {
   constructor() {
@@ -417,7 +421,7 @@ export class SkylightPanel extends HTMLElement {
       const sel = e.target.closest?.("select");
       if (sel && !sel.disabled && this.pickInApp && [" ", "Enter", "ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); this.openPickList(sel); }
     }, true);
-    this.shadowRoot.addEventListener("mousedown", (e) => { if (this._touchLate(e)) e.preventDefault(); }, true);
+    this.shadowRoot.addEventListener("mousedown", (e) => { if (this._touchLate(e) && this._tapKind(e.target)) e.preventDefault(); }, true); // (a text box still takes focus)
     this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
     this.shadowRoot.addEventListener("focusout", () => this._settlePage()); // keyboard closing
     // Kiosk keyboard: show it while a text box has focus (see kbEntity).
@@ -631,10 +635,10 @@ export class SkylightPanel extends HTMLElement {
     if (this._holdFired || this._drag || this._mdrag?.active) return;
     if (t.kind !== "tick" && e.type !== "pointerup") return; // the browser took the touch over (a scroll): no tap
     if (t.kind === "tick") return this._tapTick(t, e, moved, held);
-    if (!t.el.isConnected) return; // redrawn under the finger: leave it to the click, if one comes
+    if (!t.el.isConnected) { this._tapClickUntil = 0; return; } // redrawn under the finger: leave it to the click, if one comes
     diag("tap-run", `${t.kind === "button" ? t.el.dataset.action : t.kind} ${Math.round(moved)}px ${held}ms`);
-    if (t.kind === "pick") { t.el.click(); this._tapClickUntil = Date.now() + 700; return; } // (the list's own handler)
-    this._tapClickUntil = Date.now() + 700; // the browser's own click for this tap, if it comes, must not run it again
+    if (t.kind === "pick") { t.el.click(); this._tapClickUntil = Date.now() + LATE_CLICK_MS; return; } // (the list's own handler)
+    this._tapClickUntil = Date.now() + LATE_CLICK_MS; // the browser's own click for this tap, if it comes, must not run it again
     if (t.kind === "select") { this.openPickList(t.el); return; }
     this._run(t.el.dataset.action, t.el);
   }
@@ -654,7 +658,7 @@ export class SkylightPanel extends HTMLElement {
       if (!t.el) return;
     }
     const key = `${t.el.dataset.action}|${id}`;
-    this._tapClickUntil = Date.now() + 700; // the browser's own click for this tap (if it comes) must not run it again
+    this._tapClickUntil = Date.now() + LATE_CLICK_MS; // the browser's own click for this tap (if it comes) must not run it again
     if (this._lastTap && this._lastTap.key === key && Date.now() - this._lastTap.at < 300) { diag("tap-dup", key); return; } // a double tap means "done", not "done, undone"
     this._lastTap = { key, at: Date.now() };
     diag("tap-run", `${t.el.dataset.action} ${Math.round(moved)}px ${held}ms ${e.type}`);
