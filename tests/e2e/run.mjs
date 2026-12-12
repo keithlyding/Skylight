@@ -1927,6 +1927,10 @@ const SCENARIOS = {
     const r = await p.evaluate(() => { const b = el.shadowRoot.getElementById("mealie-url").getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), window.innerHeight]; });
     check(r[0] >= 0 && r[1] <= r[2], `the box being typed in is in sight above the keyboard: ${r}`);
     await p.setViewportSize({ width: 1536, height: 864 }); await p.waitForTimeout(300);
+    // a redraw while typing (a meal saved, the keyboard switch reporting in) keeps the box and the cursor
+    await p.S("#mealie-url").fill("https://example.com/soup");
+    const kept = await p.evaluate(() => { const u = el.shadowRoot.getElementById("mealie-url"); u.focus(); u.setSelectionRange(8, 8); el.renderDialog(); const n = el.shadowRoot.getElementById("mealie-url"); return [n !== u, el.shadowRoot.activeElement?.id, n.value, n.selectionStart]; });
+    eq(kept, [true, "mealie-url", "https://example.com/soup", 8], "redrawn while typing: same box focused, text and cursor kept");
     await p.evaluate(() => el.closeDialog());
     // a tap on a text box that brought no focus (the browser made no click for it): focused directly
     await p.evaluate(() => { localStorage.setItem("skylight.kbEntity", "switch.touchkio_kitchen_keyboard"); window.RELOADS = 0; el._reloadPage = () => { window.RELOADS++; }; el._focusHeal = () => { window.RELOADS++; }; });

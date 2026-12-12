@@ -360,12 +360,16 @@ export class SkylightPanel extends HTMLElement {
   // after its keyboard toggles). Nothing in the page can get it back, so: note it in the diagnostics, and
   // after two such taps reload the page; if that didn't help either, press the kiosk's own Refresh button.
   _focusProbe(e) {
-    const t = e.target;
+    let t = e.target;
     if (!this.kbEntity || !t?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=color]):not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly])")) return;
     const at = Date.now();
     const wasActive = this.shadowRoot.activeElement === t; // a tap inside the box being typed in brings no new focus event, and that's fine
     setTimeout(() => {
-      if (!t.isConnected) return;
+      if (!t.isConnected) { // redrawn meanwhile: the same box in its new copy
+        const again = t.id && this.shadowRoot.getElementById(t.id);
+        if (!again) return;
+        t = again;
+      }
       const hasFocus = document.hasFocus();
       const focused = (this._lastFocusIn || 0) >= at;
       if (focused || (wasActive && hasFocus)) { this._nofocus = 0; return; }
@@ -1451,11 +1455,24 @@ export class SkylightPanel extends HTMLElement {
     // keep typed values across re-renders of the same dialog
     const saved = {};
     this.$dialog.querySelectorAll("input[id],textarea[id],select[id]").forEach((i) => { saved[i.id] = i.type === "checkbox" ? i.checked : i.value; });
+    // ...and the box being typed in, with its cursor: a redraw while the keyboard is up must not take it away
+    const act = this.shadowRoot.activeElement;
+    const typing = act && act.id && this.$dialog.contains(act) && this._isTypingBox(act) ? { id: act.id, sel: [act.selectionStart, act.selectionEnd] } : null;
+    const scroll = this.$dialog.querySelector(".dialog")?.scrollTop || 0;
+    const opened = [...this.$dialog.querySelectorAll("details")].map((d) => d.open); // "More options" stays open
     this.$dialog.innerHTML = `<div class="backdrop" data-action="close"><div class="dialog">${this._touchNumbers(dlg.html())}</div></div>`;
+    this.$dialog.querySelectorAll("details").forEach((d, k) => { if (opened[k]) d.open = true; });
     for (const [id, v] of Object.entries(saved)) {
       const i = this.shadowRoot.getElementById(id);
       if (!i || i.dataset.fresh) continue;
       if (i.type === "checkbox") i.checked = v; else i.value = v;
+    }
+    const box = this.$dialog.querySelector(".dialog");
+    if (box && typing) box.scrollTop = scroll;
+    const again = typing && this.shadowRoot.getElementById(typing.id);
+    if (again) {
+      try { again.focus({ preventScroll: true }); if (typing.sel[0] !== null) again.setSelectionRange(typing.sel[0], typing.sel[1]); } catch (e) { /* a box without a cursor (number) */ }
+      return;
     }
     // Focus the first box only where there's a real keyboard; on touch screens wait for a tap, so the
     // on-screen keyboard doesn't pop up every time a dialog opens. (Search always focuses: you open it to type.)
