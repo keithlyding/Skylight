@@ -1733,7 +1733,15 @@ const SCENARIOS = {
     await p.mouse.click(5, 5); await p.waitForTimeout(300);
     eq(await p.S(".dialog").count(), 1, "a tap outside keeps the dialog with typing in it");
     eq(await p.S("#mealie-note").inputValue(), "Leftovers from Sunday", "and the typing");
-    check((await p.evaluate(() => el.shadowRoot.querySelector(".toast")?.textContent || "")).includes("typed"), "it says why");
+    check((await text(p.S(".discardbar")))[0]?.includes("isn't saved"), "it asks: keep editing or discard");
+    await p.S('[data-action="dialog-keep"]').click(); await p.waitForTimeout(200);
+    eq([await p.S(".discardbar").count(), await p.S("#mealie-note").inputValue()], [0, "Leftovers from Sunday"], "Keep editing: the typing stays");
+    await p.mouse.click(5, 5); await p.waitForTimeout(300);
+    await p.S('[data-action="dialog-discard"]').click(); await p.waitForTimeout(300);
+    eq(await p.S(".dialog").count(), 0, "Discard closes it without saving");
+    eq(await p.evaluate(() => window.calls.filter((c) => c.type === "skylight/mealie/set" && c.note_title).length), 0, "nothing was saved");
+    await p.S('.meal[data-slot="lunch"]').first().click(); await p.waitForTimeout(300);
+    await p.S("details summary").click(); await p.S("#mealie-note").fill("Leftovers from Sunday");
     await p.S('[data-action="mealie-note"]').click(); await p.waitForTimeout(500);
     await p.mouse.click(5, 5); await p.waitForTimeout(300);
     eq(await p.S(".dialog").count(), 0, "once saved, a tap outside closes it");
@@ -1903,6 +1911,34 @@ const SCENARIOS = {
     // the weather source's own list of forecasts is respected (no error in Home Assistant's log)
     const asked = await p.evaluate(async () => { const n0 = window.calls.length; const e = Object.keys(el._hass.states).find((k) => k.startsWith("weather.")); el._hass.states[e] = { ...el._hass.states[e], attributes: { ...el._hass.states[e].attributes, supported_features: 3 } }; const r = await el._forecastType(e, "twice_daily"); return [r, window.calls.slice(n0).filter((c) => c.service === "get_forecasts").length]; });
     eq(asked, [null, 0], "no twice-daily request to a weather entity without it");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
+  async keyboard_keeps_box_in_sight(browser, base) {
+    // An on-screen keyboard that shrinks the window (the kiosk's does) must not hide the box being typed in;
+    // a text box tap that brought no focus, while the window has it, is focused directly instead of a reload.
+    const p = await open(browser, base, { width: 1536, height: 864, ctx: { hasTouch: true } });
+    await p.tab("meals");
+    await p.S('.meal[data-slot="lunch"]').first().click(); await p.waitForTimeout(400);
+    await p.S("details summary").click(); await p.waitForTimeout(200);
+    await p.S("#mealie-url").focus(); await p.waitForTimeout(400);
+    await p.setViewportSize({ width: 1536, height: 420 }); await p.waitForTimeout(900); // the keyboard opens
+    const r = await p.evaluate(() => { const b = el.shadowRoot.getElementById("mealie-url").getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), window.innerHeight]; });
+    check(r[0] >= 0 && r[1] <= r[2], `the box being typed in is in sight above the keyboard: ${r}`);
+    await p.setViewportSize({ width: 1536, height: 864 }); await p.waitForTimeout(300);
+    await p.evaluate(() => el.closeDialog());
+    // a tap on a text box that brought no focus (the browser made no click for it): focused directly
+    await p.evaluate(() => { localStorage.setItem("skylight.kbEntity", "switch.touchkio_kitchen_keyboard"); window.RELOADS = 0; el._reloadPage = () => { window.RELOADS++; }; el._focusHeal = () => { window.RELOADS++; }; });
+    await p.S('.meal[data-slot="lunch"]').first().click(); await p.waitForTimeout(400);
+    await p.S('[data-action="close"].primary, .dialog .actions .primary').first().focus();
+    for (let k = 0; k < 2; k++) {
+      await p.evaluate(() => { const q = el.shadowRoot.getElementById("mealie-q"); q.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true, pointerType: "touch", isPrimary: true })); });
+      await p.waitForTimeout(500);
+      eq(await p.evaluate(() => el.shadowRoot.activeElement?.id), "mealie-q", `dead tap ${k + 1}: the box is focused anyway`);
+      await p.S('.dialog .actions .primary').first().focus();
+    }
+    eq(await p.evaluate(() => window.RELOADS), 0, "no reload while the window has focus");
     eq(p.errors, [], "no page errors");
     await p.context().close();
   },

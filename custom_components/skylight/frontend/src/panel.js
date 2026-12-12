@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.77.1";
-import { STYLES } from "./styles.js?v=1.77.1";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.77.1";
-import { CalendarView } from "./calendar.js?v=1.77.1";
-import { WeatherView } from "./weather.js?v=1.77.1";
-import { HomeView } from "./home.js?v=1.77.1";
-import { ChoresView } from "./chores.js?v=1.77.1";
-import { MealsView } from "./meals.js?v=1.77.1";
-import { ListsView } from "./lists.js?v=1.77.1";
-import { PhotosView } from "./photos.js?v=1.77.1";
-import { SettingsView } from "./settings.js?v=1.77.1";
-import { PickersView } from "./pickers.js?v=1.77.1";
-import { keepAwake } from "./wake.js?v=1.77.1";
-import { MlbView } from "./mlb.js?v=1.77.1";
-import { TravelView } from "./travel.js?v=1.77.1";
-import { NotesView } from "./notes.js?v=1.77.1";
-import { VerseView } from "./verses.js?v=1.77.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.78.0";
+import { STYLES } from "./styles.js?v=1.78.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.78.0";
+import { CalendarView } from "./calendar.js?v=1.78.0";
+import { WeatherView } from "./weather.js?v=1.78.0";
+import { HomeView } from "./home.js?v=1.78.0";
+import { ChoresView } from "./chores.js?v=1.78.0";
+import { MealsView } from "./meals.js?v=1.78.0";
+import { ListsView } from "./lists.js?v=1.78.0";
+import { PhotosView } from "./photos.js?v=1.78.0";
+import { SettingsView } from "./settings.js?v=1.78.0";
+import { PickersView } from "./pickers.js?v=1.78.0";
+import { keepAwake } from "./wake.js?v=1.78.0";
+import { MlbView } from "./mlb.js?v=1.78.0";
+import { TravelView } from "./travel.js?v=1.78.0";
+import { NotesView } from "./notes.js?v=1.78.0";
+import { VerseView } from "./verses.js?v=1.78.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
@@ -369,6 +369,12 @@ export class SkylightPanel extends HTMLElement {
       const hasFocus = document.hasFocus();
       const focused = (this._lastFocusIn || 0) >= at;
       if (focused || (wasActive && hasFocus)) { this._nofocus = 0; return; }
+      // The window has focus, only the tap didn't move it (the browser made no click for it, 12 Dec 2026):
+      // focus the box directly. Reloading is for when the window itself lost the system's keyboard focus.
+      if (hasFocus) {
+        try { t.focus({ preventScroll: true }); } catch (e) { /* old browser */ }
+        if (this.shadowRoot.activeElement === t) { diag("nofocus-fixed", t.id || t.tagName.toLowerCase()); this._nofocus = 0; return; }
+      }
       const now = Date.now();
       this._nofocus = (this._nofocus || 0) + 1;
       diag("nofocus", `${this._nofocus} hasFocus=${hasFocus} active=${this.shadowRoot.activeElement?.tagName || "none"}${wasActive ? " (was active)" : ""}`);
@@ -435,6 +441,12 @@ export class SkylightPanel extends HTMLElement {
       this._kbTimer = setTimeout(() => { if (!this._kbTypingTarget(this.shadowRoot.activeElement)) this._kbShow(false); }, 400);
     });
     window.visualViewport?.addEventListener("resize", () => this._settlePage());
+    // The box being typed in stays in sight when an on-screen keyboard opens (the kiosk's shrinks the window
+    // and the box was left under it, 12 Dec 2026): once focus lands, and whenever the visible area changes.
+    const reveal = () => { clearTimeout(this._revealTimer); this._revealTimer = setTimeout(() => this._revealTyping(), 120); };
+    window.addEventListener("resize", reveal);
+    window.visualViewport?.addEventListener("resize", reveal);
+    this.shadowRoot.addEventListener("focusin", (e) => { if (this._isTypingBox(e.target)) for (const ms of [350, 900]) setTimeout(() => this._revealTyping(), ms); });
     this.shadowRoot.addEventListener("focusin", (e) => { if (e.target.classList?.contains("tinput")) { this._closeTimeLists(); this._openTimeList(e.target); e.target.select(); } });
     this.shadowRoot.addEventListener("pointerdown", (e) => {
       if (!e.target.closest?.(".tpick")) this._closeTimeLists();
@@ -633,13 +645,18 @@ export class SkylightPanel extends HTMLElement {
     this._taps.delete(e.pointerId);
     const x = e.type === "pointerup" ? e.clientX : t.x1, y = e.type === "pointerup" ? e.clientY : t.y1; // (a cancel has no useful position)
     const moved = Math.hypot(x - t.x0, y - t.y0), held = Date.now() - t.t;
-    if (moved > TAP_SLOP || held > 2500) return; // a real scroll or a rest, not a tap
-    if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) return; // a swipe or a drag just ended
+    // Every touch on a button that doesn't run says why in the diagnostics (a log of 12 Dec 2026 showed taps
+    // that did nothing, with no way to tell which of these it was).
+    const what = t.kind === "button" || t.kind === "tick" ? t.el.dataset.action : t.kind;
+    const skip = (why) => diag("tap-skip", `${what} ${why} ${Math.round(moved)}px ${held}ms ${e.type}`);
+    if (moved > TAP_SLOP) return skip("moved"); // a real scroll, not a tap
+    if (held > 2500) return skip("held");
+    if (this._suppressClickUntil && Date.now() < this._suppressClickUntil) return skip("after-swipe"); // a swipe or a drag just ended
     // A hold or a drag that started on this spot (their own pointerup handlers run after this one).
-    if (this._holdFired || this._drag || this._mdrag?.active) return;
-    if (t.kind !== "tick" && e.type !== "pointerup") return; // the browser took the touch over (a scroll): no tap
+    if (this._holdFired || this._drag || this._mdrag?.active) return skip("hold-or-drag");
+    if (t.kind !== "tick" && e.type !== "pointerup") return skip("browser-scroll"); // the browser took the touch over: no tap
     if (t.kind === "tick") return this._tapTick(t, e, moved, held);
-    if (!t.el.isConnected) { this._tapClickUntil = 0; return; } // redrawn under the finger: leave it to the click, if one comes
+    if (!t.el.isConnected) { this._tapClickUntil = 0; return skip("redrawn"); } // leave it to the click, if one comes
     diag("tap-run", `${t.kind === "button" ? t.el.dataset.action : t.kind} ${Math.round(moved)}px ${held}ms`);
     if (t.kind === "pick") { t.el.click(); this._tapClickUntil = Date.now() + LATE_CLICK_MS; return; } // (the list's own handler)
     this._tapClickUntil = Date.now() + LATE_CLICK_MS; // the browser's own click for this tap, if it comes, must not run it again
@@ -831,11 +848,17 @@ export class SkylightPanel extends HTMLElement {
         // A tap beside the dialog while something is typed in it: keep it (a note half-written for Mealie was
         // lost that way). Its own Cancel / Done / ✕ still close it.
         if (el.classList.contains("backdrop") && this._dialogTyped()) {
-          this.$dialog.querySelector(".dialog")?.animate?.([{ transform: "translateX(0)" }, { transform: "translateX(-8px)" }, { transform: "translateX(8px)" }, { transform: "translateX(0)" }], { duration: 240 });
-          this._toast("You've typed something here. Save it, or tap Cancel to throw it away.");
+          const box = this.$dialog.querySelector(".dialog");
+          box?.animate?.([{ transform: "translateX(0)" }, { transform: "translateX(-8px)" }, { transform: "translateX(8px)" }, { transform: "translateX(0)" }], { duration: 240 });
+          if (box && !box.querySelector(".discardbar")) {
+            box.insertAdjacentHTML("afterbegin", `<div class="discardbar" role="alert"><span>You've typed something that isn't saved.</span><button data-action="dialog-keep">Keep editing</button><button class="danger" data-action="dialog-discard">Discard</button></div>`);
+            box.scrollTop = 0;
+          }
           break;
         }
         this.closeDialog(); break;
+      case "dialog-keep": this.$dialog.querySelector(".discardbar")?.remove(); break;
+      case "dialog-discard": this.closeDialog(); break;
 
       // calendar events
       case "new-event": this.openEventDialog(null, d.date, d.hour !== undefined ? Number(d.hour) : undefined); break;
@@ -1381,6 +1404,19 @@ export class SkylightPanel extends HTMLElement {
       this.shadowRoot.appendChild(s);
       setTimeout(() => s.remove(), 900);
     }
+  }
+
+  _isTypingBox(t) { return !!t && (this._kbTypingTarget(t) || (t.tagName === "INPUT" && t.type === "number" && !t.readOnly)); }
+  // Scroll the focused text box into the part of the screen that's still visible (above an on-screen keyboard).
+  _revealTyping() {
+    const a = this.shadowRoot.activeElement;
+    if (!this._isTypingBox(a) || !a.isConnected) return;
+    const vv = window.visualViewport;
+    const top = vv ? vv.offsetTop : 0, bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const r = a.getBoundingClientRect();
+    if (r.top >= top + 8 && r.bottom <= bottom - 8) return; // in sight already
+    diag("reveal", `${a.id || a.tagName.toLowerCase()} ${Math.round(r.top)}-${Math.round(r.bottom)} in ${Math.round(top)}-${Math.round(bottom)}`);
+    a.scrollIntoView({ block: "center", inline: "nearest" });
   }
 
   // ---------- dialogs ----------
