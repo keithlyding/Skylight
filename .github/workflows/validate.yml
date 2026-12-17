@@ -64,7 +64,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm install
-      - run: npx playwright install --with-deps chromium
+      - run: tools/ci/install_browser.sh   # (retries: a package server fails now and then)
       - run: npm run e2e
 
   # A green push to main becomes a release, and HACS installs releases: the kitchen screen's overnight

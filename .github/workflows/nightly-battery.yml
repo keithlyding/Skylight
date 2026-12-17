@@ -37,9 +37,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install
-      - run: npx playwright install --with-deps chromium
-
       - name: Seed
         id: seed
         env:
@@ -47,6 +44,10 @@ jobs:
         run: |
           first="${FIRST:-$(date -u +%Y%m%d)00}"
           echo "seed=$((first + ${{ matrix.n }}))" >> "$GITHUB_OUTPUT"
+      - run: npm install
+      - name: Install the browser
+        id: browser
+        run: tools/ci/install_browser.sh   # (retries: a package server fails now and then)
 
       - name: Random walk (seed ${{ steps.seed.outputs.seed }})
         env:
@@ -69,6 +70,8 @@ jobs:
               grep -v '^    at ' battery.log | grep -A40 '^FAIL' | head -60
             elif [ -f battery.log ]; then
               tail -40 battery.log          # (stopped without a FAIL line: a crash or the time limit)
+            elif [ "${{ steps.browser.outcome }}" = "failure" ]; then
+              echo "(not the app: GitHub's machine couldn't install the test browser, three tries; see the run)"
             else
               echo "(no log: the battery didn't start; see the run)"
             fi
