@@ -114,7 +114,16 @@ export async function fuzz(p, { seed, steps, wait, log }) {
     } catch (e) {
       throw new Error(`step ${i} (${run[run.length - 1]}) threw: ${e.message}\n  seed ${seed}\n  ${run.slice(-25).join("\n  ")}`);
     }
-    if (await p.evaluate(() => typeof el === "undefined").catch(() => true)) throw new Error(`the page navigated away after step ${i} (${run[run.length - 1]}): ${p.url()}\n  seed ${seed}\n  ${run.slice(-25).join("\n  ")}`);
+    // Still the same page, answering? A failed check isn't a navigation (a real one prints NAVIGATED): after a
+    // day-long clock jump under load the page can be busy for a moment. Ask again after 2 s, and say what failed.
+    const gone = () => p.evaluate(() => typeof el === "undefined").then((v) => (v ? "the panel is gone (the page navigated)" : null), (e) => `no answer: ${String(e.message || e).split("\n")[0]}`);
+    const first = await gone();
+    if (first) {
+      await p.waitForTimeout(2000);
+      const again = await gone();
+      if (again) throw new Error(`the page stopped answering after step ${i} (${run[run.length - 1]}): ${again} (first: ${first}) at ${p.url()}\n  seed ${seed}\n  ${run.slice(-25).join("\n  ")}`);
+      console.log(`      (after step ${i} the page was slow to answer: ${first})`);
+    }
     const st = await state();
     if (st.errs) {
       const errs = await p.evaluate(() => window.__errs);
