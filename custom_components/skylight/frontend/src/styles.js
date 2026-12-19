@@ -28,6 +28,7 @@ button.icon.sm { width:32px; height:32px; font-size:18px; }
 .stepper input[type=number] { -moz-appearance:textfield; appearance:textfield; text-align:center; }
 .stepper input[type=number]::-webkit-inner-spin-button, .stepper input[type=number]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
 input, select, textarea { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:10px 12px; width:100%; }
+input[type=checkbox], input[type=radio] { width:auto; padding:0; flex:none; } /* (full width stretched a tick across the row and squeezed its label to one word a line, 19 Dec 2026) */
 /* The visible screen height (dvh follows iOS's changing visible area). Not "100%": Home Assistant's
    panel container has no fixed height, and sizing to it made the calendar resize itself in a loop. */
 .app { display:flex; height:100vh; height:100dvh; background:var(--bg); overflow:hidden; position:relative; }
@@ -604,6 +605,7 @@ label.check input { width:22px; height:22px; }
 .lgroup:first-child { margin-top:0; }
 .lgroup .av.sm { width:22px; height:22px; font-size:13px; }
 .ownerpick { width:auto; }
+.kioskbtns { flex-wrap:wrap; gap:10px; } .kioskbtns .danger { background:#c0392b; color:#fff; }
 .discardbar { position:sticky; top:-22px; z-index:2; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:-6px -8px 12px; padding:10px 12px; border-radius:14px; background:#fff3cd; color:#5c4400; font-weight:600; box-shadow:0 2px 8px rgba(0,0,0,.12); }
 .discardbar span { flex:1 1 200px; }
 .discardbar button.danger { background:#c0392b; color:#fff; }

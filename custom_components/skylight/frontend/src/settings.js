@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.78.0";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.78.0";
-import { MLB_TEAMS } from "./mlb.js?v=1.78.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.79.0";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.79.0";
+import { MLB_TEAMS } from "./mlb.js?v=1.79.0";
 
 export class SettingsView {
 
@@ -441,6 +441,8 @@ ${this.renderPhotoOptionsCard()}
       `)}
 
       ${group("screens", `
+${this.renderKioskCard()}
+
 ${this.renderLookCard()}
 
 ${this.renderScreenCard()}
@@ -513,6 +515,64 @@ ${this.renderDiagCard()}
         <p class="hint">The score is the share of chores done over the period, shown on each kid's column on the Chores tab and on Progress. Green from the yellow mark up. Chores that take turns count for whoever had them that day.</p>
               </section>`;
   }
+  // ---------- this screen's kiosk (TouchKio): reload, desktop, restart, shut down ----------
+  // TouchKio's own entities in Home Assistant (from its MQTT link): button.<p>_refresh / _reboot / _shutdown and
+  // select.<p>_kiosk (Framed, Fullscreen, Maximized, Minimized, Terminated). <p> is the kiosk's prefix.
+  kioskPrefixes() {
+    return Object.keys(this._hass?.states || {}).map((e) => e.match(/^button\.(.+)_refresh$/)?.[1])
+      .filter((p) => p && (this._hass.states[`select.${p}_kiosk`] || this._hass.states[`button.${p}_reboot`]));
+  }
+  get kioskPrefix() {
+    let saved = "";
+    try { saved = localStorage.getItem("skylight.kioskPrefix") || ""; } catch (e) { /* private mode */ }
+    const all = this.kioskPrefixes();
+    if (saved && all.includes(saved)) return saved;
+    const fromKb = this.kbEntity.match(/^switch\.(.+)_keyboard$/)?.[1]; // the keyboard picked for this screen is on the same kiosk
+    if (fromKb && all.includes(fromKb)) return fromKb;
+    return all.length === 1 ? all[0] : "";
+  }
+  renderKioskCard() {
+    const all = this.kioskPrefixes(), p = this.kioskPrefix, st = this._hass?.states || {};
+    if (!all.length) return `<section class="card"><h2>This screen's computer</h2>
+      <p class="hint">On a kiosk running TouchKio linked to Home Assistant (its MQTT settings), buttons appear here to reload the page, show the desktop, and restart or shut down the computer.</p></section>`;
+    const has = (e) => !!st[e] && st[e].state !== "unavailable";
+    const btn = (action, label, entity, cls = "") => has(entity) ? `<button class="${cls}" data-action="${action}">${label}</button>` : "";
+    return `<section class="card">
+      <h2>This screen's computer</h2>
+      ${all.length > 1 || !p ? `<label class="inline">Kiosk <select data-change="kiosk-prefix"><option value="">Choose…</option>${all.map((x) => `<option value="${esc(x)}" ${x === p ? "selected" : ""}>${esc(this.entityName(`button.${x}_refresh`).replace(/\s*Refresh$/i, "") || x)}</option>`).join("")}</select></label>` : ""}
+      ${p ? `<div class="row kioskbtns">
+        ${btn("kiosk-refresh", "🔄 Reload the page", `button.${p}_refresh`)}
+        ${btn("kiosk-desktop", "🖥️ Show the desktop for 10 minutes", `select.${p}_kiosk`)}
+        ${btn("kiosk-reboot", "⏻ Restart the computer", `button.${p}_reboot`)}
+        ${btn("kiosk-shutdown", "⏼ Shut down", `button.${p}_shutdown`, "danger")}
+      </div>
+      <p class="hint">Show the desktop minimizes the kiosk; it comes back full screen by itself after 10 minutes (or set its <b>Kiosk</b> control to Fullscreen in Home Assistant). Restart and Shut down ask for the setup PIN when one is set. These go through Home Assistant: if this screen can't reach it, use TouchKio's own menu (the small handle at the screen's edge) or a keyboard.</p>` : `<p class="hint">Pick which kiosk this screen is.</p>`}
+    </section>`;
+  }
+  async _kioskAct(action) {
+    const p = this.kioskPrefix;
+    if (!p) return;
+    const ask = { "kiosk-reboot": "Restart this screen's computer? It comes back in about a minute.", "kiosk-shutdown": "Shut this screen's computer down? It stays off until it's unplugged and plugged back in." }[action];
+    if (ask) {
+      if (this.pinSet && !(await this.requestUnlock())) return;
+      if (!confirm(ask)) return;
+    }
+    const press = (what) => this._hass.callService("button", "press", { entity_id: `button.${p}_${what}` });
+    diag("kiosk", `${action} ${p}`);
+    try {
+      if (action === "kiosk-refresh") await press("refresh");
+      else if (action === "kiosk-reboot") { this._toast("Restarting…"); await press("reboot"); }
+      else if (action === "kiosk-shutdown") { this._toast("Shutting down…"); await press("shutdown"); }
+      else if (action === "kiosk-desktop") {
+        const sel = `select.${p}_kiosk`;
+        await this._hass.callService("select", "select_option", { entity_id: sel, option: "Minimized" });
+        // back to full screen by itself (timers keep running, slower, while the window is minimized)
+        clearTimeout(this._kioskBack);
+        this._kioskBack = setTimeout(() => { diag("kiosk", "back to fullscreen"); this._hass.callService("select", "select_option", { entity_id: sel, option: "Fullscreen" }).catch(() => {}); }, 10 * 60000);
+      }
+    } catch (e) { this._toast(`The kiosk didn't answer: ${e?.message || e}`); }
+  }
+
   renderScreenCard() {
     const s = this.settings;
     return `<section class="card">

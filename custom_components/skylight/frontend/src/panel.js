@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.78.0";
-import { STYLES } from "./styles.js?v=1.78.0";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.78.0";
-import { CalendarView } from "./calendar.js?v=1.78.0";
-import { WeatherView } from "./weather.js?v=1.78.0";
-import { HomeView } from "./home.js?v=1.78.0";
-import { ChoresView } from "./chores.js?v=1.78.0";
-import { MealsView } from "./meals.js?v=1.78.0";
-import { ListsView } from "./lists.js?v=1.78.0";
-import { PhotosView } from "./photos.js?v=1.78.0";
-import { SettingsView } from "./settings.js?v=1.78.0";
-import { PickersView } from "./pickers.js?v=1.78.0";
-import { keepAwake } from "./wake.js?v=1.78.0";
-import { MlbView } from "./mlb.js?v=1.78.0";
-import { TravelView } from "./travel.js?v=1.78.0";
-import { NotesView } from "./notes.js?v=1.78.0";
-import { VerseView } from "./verses.js?v=1.78.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.79.0";
+import { STYLES } from "./styles.js?v=1.79.0";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.79.0";
+import { CalendarView } from "./calendar.js?v=1.79.0";
+import { WeatherView } from "./weather.js?v=1.79.0";
+import { HomeView } from "./home.js?v=1.79.0";
+import { ChoresView } from "./chores.js?v=1.79.0";
+import { MealsView } from "./meals.js?v=1.79.0";
+import { ListsView } from "./lists.js?v=1.79.0";
+import { PhotosView } from "./photos.js?v=1.79.0";
+import { SettingsView } from "./settings.js?v=1.79.0";
+import { PickersView } from "./pickers.js?v=1.79.0";
+import { keepAwake } from "./wake.js?v=1.79.0";
+import { MlbView } from "./mlb.js?v=1.79.0";
+import { TravelView } from "./travel.js?v=1.79.0";
+import { NotesView } from "./notes.js?v=1.79.0";
+import { VerseView } from "./verses.js?v=1.79.0";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
@@ -1215,6 +1215,8 @@ export class SkylightPanel extends HTMLElement {
       case "mealmove-slot": { const g = this.ui.dialog; if (g?.type === "mealmove") { g.slot = d.slot; this.renderDialog(); } break; }
       case "mealmove-day": await this._mealMoveTo(d.date, this.ui.dialog?.slot); break;
       case "reload-screen": this._reloadPage("Setup: reload this screen"); break;
+      case "kiosk-refresh": case "kiosk-desktop": case "kiosk-reboot": case "kiosk-shutdown": await this._kioskAct(action); break;
+      case "kiosk-prefix": try { localStorage.setItem("skylight.kioskPrefix", el.value); } catch (e) { /* private mode */ } this.render(); break;
       case "mealie-remove": {
         if (!confirm("Remove this meal from the plan?")) return;
         await this._ws({ type: "skylight/mealie/remove", mealplan_id: Number(d.meal) });

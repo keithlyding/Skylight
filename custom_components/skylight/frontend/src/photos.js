@@ -1,7 +1,7 @@
 /* Skylight panel: photos and screensaver (methods mixed into SkylightPanel). */
 
-import { parseYmd, esc } from "./helpers.js?v=1.78.0";
-import { diag } from "./diag.js?v=1.78.0";
+import { parseYmd, esc } from "./helpers.js?v=1.79.0";
+import { diag } from "./diag.js?v=1.79.0";
 
 export class PhotosView {
 

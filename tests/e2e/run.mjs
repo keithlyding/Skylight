@@ -1947,6 +1947,51 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  async setup_rows_not_squeezed(browser, base) {
+    // Every checkbox row in Setup: the tick keeps its own small size and the text gets the room (a stretched
+    // tick squeezed "Hide Home Assistant's sidebar for non-admin users" to one word a line, 19 Dec 2026).
+    for (const [w, h] of [[1536, 864], [1024, 768]]) {
+      const p = await open(browser, base, { width: w, height: h });
+      await p.evaluate(() => { el.ui.tab = "settings"; el.ui.setupTab = "all"; el.render(); }); await p.waitForTimeout(400);
+      const bad = await p.evaluate(() => [...el.shadowRoot.querySelectorAll("label.inline")].filter((l) => l.getClientRects().length).map((l) => {
+        const box = l.querySelector(":scope > input[type=checkbox]"); if (!box) return null;
+        const text = [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(" ").trim();
+        const range = document.createRange(); range.selectNodeContents(l); const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        const bw = box.getBoundingClientRect().width;
+        return bw > 40 || (text.split(/\s+/).length >= 4 && lines > 3) ? `${text.slice(0, 40)} (tick ${Math.round(bw)}px, ${lines} lines)` : null;
+      }).filter(Boolean));
+      eq(bad, [], `${w}x${h}: no stretched ticks or squeezed labels`);
+      eq(p.errors, [], "no page errors");
+      await p.context().close();
+    }
+  },
+
+  async kiosk_controls(browser, base) {
+    // Setup > This screen: reload, show the desktop (back to full screen after 10 minutes), restart and shut
+    // down the kiosk computer through TouchKio's entities, so nobody has to unplug it or log in to it.
+    const p = await open(browser, base, { width: 1536, height: 864, at: "2026-10-17T12:00:00", setup: () => {
+      for (const [e, st] of [["button.touchkio_kitchen_refresh", "unknown"], ["button.touchkio_kitchen_reboot", "unknown"], ["button.touchkio_kitchen_shutdown", "unknown"], ["select.touchkio_kitchen_kiosk", "Fullscreen"]])
+        window.hass.states[e] = { entity_id: e, state: st, attributes: { friendly_name: `TouchKio Kitchen ${e.split("_").pop()}` } };
+    } });
+    await p.evaluate(() => { el.hass = { ...window.hass }; el.ui.tab = "settings"; el.ui.setupTab = "screens"; el.render(); }); await p.waitForTimeout(300);
+    eq(await p.S(".kioskbtns button").count(), 4, "four buttons for the kiosk found");
+    const svc = () => p.evaluate(() => window.calls.filter((c) => c.svc && /^(button|select)\./.test(c.svc)).map((c) => `${c.svc} ${c.target?.entity_id || c.data?.entity_id} ${c.data?.option || ""}`.trim()));
+    await p.S('[data-action="kiosk-refresh"]').click(); await p.waitForTimeout(200);
+    eq((await svc()).at(-1), "button.press button.touchkio_kitchen_refresh", "Reload presses TouchKio's Refresh");
+    p.once("dialog", (d) => d.dismiss());
+    await p.S('[data-action="kiosk-reboot"]').click(); await p.waitForTimeout(300);
+    eq((await svc()).length, 1, "Restart asks first; No restarts nothing");
+    p.once("dialog", (d) => d.accept());
+    await p.S('[data-action="kiosk-reboot"]').click(); await p.waitForTimeout(300);
+    eq((await svc()).at(-1), "button.press button.touchkio_kitchen_reboot", "Yes restarts");
+    await p.S('[data-action="kiosk-desktop"]').click(); await p.waitForTimeout(200);
+    eq((await svc()).at(-1), "select.select_option select.touchkio_kitchen_kiosk Minimized", "Show the desktop minimizes the kiosk");
+    await wait(p, 10 * 60000 + 1000);
+    eq((await svc()).at(-1), "select.select_option select.touchkio_kitchen_kiosk Fullscreen", "and it's back full screen after 10 minutes");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);

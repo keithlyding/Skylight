@@ -127,6 +127,10 @@ For a Pi 5 driving an HDMI touch monitor, [TouchKio](https://github.com/leukipp/
 9. The desktop's taskbar shows under the on-screen keyboard. A kiosk doesn't need it, and it's started through a respawner, so killing it doesn't stick: comment it out with `sudo sed -i 's|^\([^#].*wf-panel-pi.*\)$|# \1|' /etc/xdg/labwc/autostart` and reboot. (An OS update may restore the line.)
 10. On the Argon ONE V3 the Pi can't see the power supply's 5 A rating; Argon's script (`argon1.sh`) sets `PSU_MAX_CURRENT=5000` in the bootloader, or add `usb_max_current_enable=1` to `config.txt`.
 
+### Restart the kiosk, or get to its desktop
+
+Setup → This screen → **This screen's computer** has **Reload the page**, **Show the desktop for 10 minutes** (the kiosk minimizes and comes back full screen by itself), **Restart the computer** and **Shut down**. They use TouchKio's own Home Assistant controls (its Refresh, Reboot and Shutdown buttons and its Kiosk select), so TouchKio must be linked to Home Assistant over MQTT. Restart and Shut down ask first, and for the setup PIN when one is set. With several kiosks, pick this screen's once. When the screen can't reach Home Assistant, these can't work either: use TouchKio's own menu on the screen, or a keyboard.
+
 ### On-screen keyboard
 
 If the keyboard stops popping up on its own after a while (seen on TouchKio after the screen has been off overnight; a page reload fixes it), the panel does that reload for you: Setup → Screens & look → **Fresh start every morning** reloads a wall screen once a day when the screen comes back on. The **On-screen keyboard (kiosk)** switch below covers the rest.
