@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.79.0";
-import { STYLES } from "./styles.js?v=1.79.0";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.79.0";
-import { CalendarView } from "./calendar.js?v=1.79.0";
-import { WeatherView } from "./weather.js?v=1.79.0";
-import { HomeView } from "./home.js?v=1.79.0";
-import { ChoresView } from "./chores.js?v=1.79.0";
-import { MealsView } from "./meals.js?v=1.79.0";
-import { ListsView } from "./lists.js?v=1.79.0";
-import { PhotosView } from "./photos.js?v=1.79.0";
-import { SettingsView } from "./settings.js?v=1.79.0";
-import { PickersView } from "./pickers.js?v=1.79.0";
-import { keepAwake } from "./wake.js?v=1.79.0";
-import { MlbView } from "./mlb.js?v=1.79.0";
-import { TravelView } from "./travel.js?v=1.79.0";
-import { NotesView } from "./notes.js?v=1.79.0";
-import { VerseView } from "./verses.js?v=1.79.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.79.1";
+import { STYLES } from "./styles.js?v=1.79.1";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.79.1";
+import { CalendarView } from "./calendar.js?v=1.79.1";
+import { WeatherView } from "./weather.js?v=1.79.1";
+import { HomeView } from "./home.js?v=1.79.1";
+import { ChoresView } from "./chores.js?v=1.79.1";
+import { MealsView } from "./meals.js?v=1.79.1";
+import { ListsView } from "./lists.js?v=1.79.1";
+import { PhotosView } from "./photos.js?v=1.79.1";
+import { SettingsView } from "./settings.js?v=1.79.1";
+import { PickersView } from "./pickers.js?v=1.79.1";
+import { keepAwake } from "./wake.js?v=1.79.1";
+import { MlbView } from "./mlb.js?v=1.79.1";
+import { TravelView } from "./travel.js?v=1.79.1";
+import { NotesView } from "./notes.js?v=1.79.1";
+import { VerseView } from "./verses.js?v=1.79.1";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
@@ -492,6 +492,11 @@ export class SkylightPanel extends HTMLElement {
     // one held a bit long becomes a long-press (no click either). Both are still a tap to a child.
     this.shadowRoot.addEventListener("pointerdown", (e) => this._tapStart(e), { passive: true, capture: true });
     this.shadowRoot.addEventListener("pointerdown", (e) => this._stuckCheck(e), { passive: true, capture: true });
+    // The secret way to the kiosk's desktop: tap the ⚡ once, then tap it again and hold for 10 seconds.
+    this.shadowRoot.addEventListener("pointerdown", (e) => this._logoGesture(e), { passive: true, capture: true });
+    for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, (e) => this._logoGestureEnd(e), { capture: true });
+    window.addEventListener("pointermove", (e) => { const g = this._logoHold; if (g && g.id === e.pointerId && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 24) this._logoGestureEnd(e); }, { capture: true, passive: true });
+    this.shadowRoot.addEventListener("contextmenu", (e) => { if (e.target.closest?.(".logo")) e.preventDefault(); });
     for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, (e) => this._downs?.delete(e.pointerId), { capture: true });
     this.shadowRoot.addEventListener("pointermove", (e) => { const t = this._taps?.get(e.pointerId); if (t) { t.x1 = e.clientX; t.y1 = e.clientY; } }, { passive: true, capture: true });
     for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, (e) => this._tapEnd(e), { capture: true });
@@ -642,6 +647,22 @@ export class SkylightPanel extends HTMLElement {
     this._stuckTaps = (this._stuckTaps || []).filter((t) => now - t < 120000).concat(now);
     diag("touch-stuck", `a touch has had no lift for 10 s (${this._stuckTaps.length}/3)`);
     if (this._stuckTaps.length >= 3) { this._stuckTaps = []; downs.clear(); this._reloadPage("touch stuck"); }
+  }
+  _logoGesture(e) {
+    if (!e.target.closest?.(".nav .logo, nav .logo, .logo")) return;
+    const now = Date.now();
+    clearTimeout(this._logoHold?.timer);
+    if (now - (this._logoTapAt || 0) < 700) { // the second press of a double tap: hold it
+      this._logoTapAt = 0;
+      this._logoHold = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => { this._logoHold = null; this._kioskDesktop(); }, 10000) };
+    } else this._logoHold = { id: e.pointerId, x: e.clientX, y: e.clientY, first: now };
+  }
+  _logoGestureEnd(e) {
+    const g = this._logoHold;
+    if (!g || g.id !== e.pointerId) return;
+    this._logoHold = null;
+    if (g.first) { if (e.type === "pointerup" && Date.now() - g.first < 400) this._logoTapAt = Date.now(); return; } // a quick first tap
+    clearTimeout(g.timer); // let go (or moved) before the 10 seconds: nothing
   }
   _tapEnd(e) {
     const t = this._taps?.get(e.pointerId);
@@ -1215,7 +1236,7 @@ export class SkylightPanel extends HTMLElement {
       case "mealmove-slot": { const g = this.ui.dialog; if (g?.type === "mealmove") { g.slot = d.slot; this.renderDialog(); } break; }
       case "mealmove-day": await this._mealMoveTo(d.date, this.ui.dialog?.slot); break;
       case "reload-screen": this._reloadPage("Setup: reload this screen"); break;
-      case "kiosk-refresh": case "kiosk-desktop": case "kiosk-reboot": case "kiosk-shutdown": await this._kioskAct(action); break;
+      case "kiosk-refresh": case "kiosk-reboot": case "kiosk-shutdown": await this._kioskAct(action); break;
       case "kiosk-prefix": try { localStorage.setItem("skylight.kioskPrefix", el.value); } catch (e) { /* private mode */ } this.render(); break;
       case "mealie-remove": {
         if (!confirm("Remove this meal from the plan?")) return;

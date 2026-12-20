@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.79.0";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.79.0";
-import { MLB_TEAMS } from "./mlb.js?v=1.79.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.79.1";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.79.1";
+import { MLB_TEAMS } from "./mlb.js?v=1.79.1";
 
 export class SettingsView {
 
@@ -542,11 +542,10 @@ ${this.renderDiagCard()}
       ${all.length > 1 || !p ? `<label class="inline">Kiosk <select data-change="kiosk-prefix"><option value="">Choose…</option>${all.map((x) => `<option value="${esc(x)}" ${x === p ? "selected" : ""}>${esc(this.entityName(`button.${x}_refresh`).replace(/\s*Refresh$/i, "") || x)}</option>`).join("")}</select></label>` : ""}
       ${p ? `<div class="row kioskbtns">
         ${btn("kiosk-refresh", "🔄 Reload the page", `button.${p}_refresh`)}
-        ${btn("kiosk-desktop", "🖥️ Show the desktop for 10 minutes", `select.${p}_kiosk`)}
         ${btn("kiosk-reboot", "⏻ Restart the computer", `button.${p}_reboot`)}
         ${btn("kiosk-shutdown", "⏼ Shut down", `button.${p}_shutdown`, "danger")}
       </div>
-      <p class="hint">Show the desktop minimizes the kiosk; it comes back full screen by itself after 10 minutes (or set its <b>Kiosk</b> control to Fullscreen in Home Assistant). Restart and Shut down ask for the setup PIN when one is set. These go through Home Assistant: if this screen can't reach it, use TouchKio's own menu (the small handle at the screen's edge) or a keyboard.</p>` : `<p class="hint">Pick which kiosk this screen is.</p>`}
+      <p class="hint">Restart and Shut down ask for the setup PIN when one is set. These go through Home Assistant: if this screen can't reach it, use TouchKio's own menu (the small handle at the screen's edge) or a keyboard.</p>` : `<p class="hint">Pick which kiosk this screen is.</p>`}
     </section>`;
   }
   async _kioskAct(action) {
@@ -563,13 +562,20 @@ ${this.renderDiagCard()}
       if (action === "kiosk-refresh") await press("refresh");
       else if (action === "kiosk-reboot") { this._toast("Restarting…"); await press("reboot"); }
       else if (action === "kiosk-shutdown") { this._toast("Shutting down…"); await press("shutdown"); }
-      else if (action === "kiosk-desktop") {
-        const sel = `select.${p}_kiosk`;
-        await this._hass.callService("select", "select_option", { entity_id: sel, option: "Minimized" });
-        // back to full screen by itself (timers keep running, slower, while the window is minimized)
-        clearTimeout(this._kioskBack);
-        this._kioskBack = setTimeout(() => { diag("kiosk", "back to fullscreen"); this._hass.callService("select", "select_option", { entity_id: sel, option: "Fullscreen" }).catch(() => {}); }, 10 * 60000);
-      }
+    } catch (e) { this._toast(`The kiosk didn't answer: ${e?.message || e}`); }
+  }
+  // The desktop for 10 minutes: the kiosk minimizes (TouchKio's Kiosk select) and comes back full screen by
+  // itself (timers keep running, slower, while the window is minimized). Only from the secret gesture on the ⚡
+  // (see _logoGesture), so the kitchen screen isn't one more computer to play on.
+  async _kioskDesktop() {
+    const p = this.kioskPrefix, sel = p && `select.${p}_kiosk`;
+    if (!sel || !this._hass?.states?.[sel]) { this._toast("No kiosk to minimize on this screen"); return; }
+    diag("kiosk", `desktop ${p}`);
+    try {
+      this._toast("Showing the desktop for 10 minutes");
+      await this._hass.callService("select", "select_option", { entity_id: sel, option: "Minimized" });
+      clearTimeout(this._kioskBack);
+      this._kioskBack = setTimeout(() => { diag("kiosk", "back to fullscreen"); this._hass.callService("select", "select_option", { entity_id: sel, option: "Fullscreen" }).catch(() => {}); }, 10 * 60000);
     } catch (e) { this._toast(`The kiosk didn't answer: ${e?.message || e}`); }
   }
 

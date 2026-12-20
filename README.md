@@ -129,7 +129,7 @@ For a Pi 5 driving an HDMI touch monitor, [TouchKio](https://github.com/leukipp/
 
 ### Restart the kiosk, or get to its desktop
 
-Setup → This screen → **This screen's computer** has **Reload the page**, **Show the desktop for 10 minutes** (the kiosk minimizes and comes back full screen by itself), **Restart the computer** and **Shut down**. They use TouchKio's own Home Assistant controls (its Refresh, Reboot and Shutdown buttons and its Kiosk select), so TouchKio must be linked to Home Assistant over MQTT. Restart and Shut down ask first, and for the setup PIN when one is set. With several kiosks, pick this screen's once. When the screen can't reach Home Assistant, these can't work either: use TouchKio's own menu on the screen, or a keyboard.
+Setup → This screen → **This screen's computer** has **Reload the page**, **Restart the computer** and **Shut down**. To get to the kiosk's desktop, tap the **⚡** at the top of the left-hand column once, then tap it again and hold for 10 seconds: the kiosk minimizes for 10 minutes and comes back full screen by itself (there's no button for it, so the kitchen screen doesn't become one more computer to play on). They use TouchKio's own Home Assistant controls (its Refresh, Reboot and Shutdown buttons and its Kiosk select), so TouchKio must be linked to Home Assistant over MQTT. Restart and Shut down ask first, and for the setup PIN when one is set. With several kiosks, pick this screen's once. When the screen can't reach Home Assistant, these can't work either: use TouchKio's own menu on the screen, or a keyboard.
 
 ### On-screen keyboard
 

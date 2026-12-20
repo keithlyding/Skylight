@@ -1974,7 +1974,7 @@ const SCENARIOS = {
         window.hass.states[e] = { entity_id: e, state: st, attributes: { friendly_name: `TouchKio Kitchen ${e.split("_").pop()}` } };
     } });
     await p.evaluate(() => { el.hass = { ...window.hass }; el.ui.tab = "settings"; el.ui.setupTab = "screens"; el.render(); }); await p.waitForTimeout(300);
-    eq(await p.S(".kioskbtns button").count(), 4, "four buttons for the kiosk found");
+    eq(await p.S(".kioskbtns button").count(), 3, "three buttons for the kiosk found (no desktop button: that's the secret gesture)");
     const svc = () => p.evaluate(() => window.calls.filter((c) => c.svc && /^(button|select)\./.test(c.svc)).map((c) => `${c.svc} ${c.target?.entity_id || c.data?.entity_id} ${c.data?.option || ""}`.trim()));
     await p.S('[data-action="kiosk-refresh"]').click(); await p.waitForTimeout(200);
     eq((await svc()).at(-1), "button.press button.touchkio_kitchen_refresh", "Reload presses TouchKio's Refresh");
@@ -1984,8 +1984,20 @@ const SCENARIOS = {
     p.once("dialog", (d) => d.accept());
     await p.S('[data-action="kiosk-reboot"]').click(); await p.waitForTimeout(300);
     eq((await svc()).at(-1), "button.press button.touchkio_kitchen_reboot", "Yes restarts");
-    await p.S('[data-action="kiosk-desktop"]').click(); await p.waitForTimeout(200);
-    eq((await svc()).at(-1), "select.select_option select.touchkio_kitchen_kiosk Minimized", "Show the desktop minimizes the kiosk");
+    // the secret way to the desktop: tap the ⚡, then tap it again and hold 10 seconds
+    const cdp = await p.context().newCDPSession(p);
+    const [lx, ly] = await p.evaluate(() => { const r = el.shadowRoot.querySelector(".logo").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    const down = () => cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: lx, y: ly, id: 1 }] });
+    const up = () => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const minimized = () => p.evaluate(() => window.calls.filter((c) => c.svc === "select.select_option" && c.data?.option === "Minimized").length);
+    await down(); await wait(p, 11000); await up(); await p.waitForTimeout(100);
+    eq(await minimized(), 0, "a long hold alone does nothing");
+    await down(); await p.waitForTimeout(80); await up(); await p.waitForTimeout(120); await down(); await wait(p, 5000); await up(); await p.waitForTimeout(100);
+    await wait(p, 6000);
+    eq(await minimized(), 0, "tap, then let go after 5 seconds: nothing");
+    await down(); await p.waitForTimeout(80); await up(); await p.waitForTimeout(120); await down(); await wait(p, 10500);
+    eq((await svc()).at(-1), "select.select_option select.touchkio_kitchen_kiosk Minimized", "tap, then hold 10 seconds: the desktop");
+    await up();
     await wait(p, 10 * 60000 + 1000);
     eq((await svc()).at(-1), "select.select_option select.touchkio_kitchen_kiosk Fullscreen", "and it's back full screen after 10 minutes");
     eq(p.errors, [], "no page errors");

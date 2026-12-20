@@ -605,6 +605,7 @@ label.check input { width:22px; height:22px; }
 .lgroup:first-child { margin-top:0; }
 .lgroup .av.sm { width:22px; height:22px; font-size:13px; }
 .ownerpick { width:auto; }
+.logo { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:none; }
 .kioskbtns { flex-wrap:wrap; gap:10px; } .kioskbtns .danger { background:#c0392b; color:#fff; }
 .discardbar { position:sticky; top:-22px; z-index:2; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:-6px -8px 12px; padding:10px 12px; border-radius:14px; background:#fff3cd; color:#5c4400; font-weight:600; box-shadow:0 2px 8px rgba(0,0,0,.12); }
 .discardbar span { flex:1 1 200px; }
