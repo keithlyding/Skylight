@@ -51,7 +51,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: pip install pytest-homeassistant-custom-component home-assistant-frontend ical respx aiomealie gcal_sync # gcal_sync: the Google calendar library the free/busy tests build events with
+      # gcal_sync: the Google calendar library the free/busy tests build events with. habluetooth<10: version 10
+      # (late Dec 2026) dropped util.recover_adapter, which the Home Assistant test package's fixtures still patch,
+      # so every test errored before it ran; 9.0.0 is what the last green run used. Drop the cap once a test
+      # package release no longer patches it.
+      - run: pip install pytest-homeassistant-custom-component home-assistant-frontend ical respx aiomealie gcal_sync "habluetooth<10"
       - run: pytest -q
 
   e2e:
