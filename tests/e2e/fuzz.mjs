@@ -147,10 +147,8 @@ export async function fuzz(p, { seed, steps, wait, log }) {
       await touch(760, 430, {}); st = await state();
       if (st.saver) fail("the screensaver did not go away on a tap");
     }
-    for (let k = 0; k < 4 && (await state()).pick; k++) { await p.keyboard.press("Escape"); await wait(200); }
-    if ((await state()).pick) { const c = await p.evaluate(() => { const b = el.shadowRoot.querySelector('[data-pick="close"]'); const r = b?.getBoundingClientRect(); return r ? [r.left + r.width / 2, r.top + r.height / 2] : null; }); if (c) await touch(c[0], c[1], {}); }
-    if ((await state()).pick) fail("the pick list did not close");
-    // Pop-ups sit above everything but the screensaver, so they go first: a person taps OK before reaching the editor underneath.
+    // Pop-ups sit above everything but the screensaver, pick lists and editors included, so they go first: a person
+    // taps OK before reaching what's underneath (a reminder over an open pick list, nightly of 27 Dec 2026).
     for (const pop of ["reminder-dismiss", "alert-dismiss"]) {
       for (let k = 0; k < 4 && (await p.evaluate((a) => !!el.shadowRoot.querySelector(`[data-action="${a}"]`), pop)); k++) {
         const c = await p.evaluate((a) => { const r = el.shadowRoot.querySelector(`[data-action="${a}"]`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, pop);
@@ -158,6 +156,9 @@ export async function fuzz(p, { seed, steps, wait, log }) {
       }
     }
     if (await p.evaluate(() => !!el.shadowRoot.querySelector(".alertpop"))) fail("a pop-up did not close on OK");
+    for (let k = 0; k < 4 && (await state()).pick; k++) { await p.keyboard.press("Escape"); await wait(200); }
+    if ((await state()).pick) { const c = await p.evaluate(() => { const b = el.shadowRoot.querySelector('[data-pick="close"]'); const r = b?.getBoundingClientRect(); return r ? [r.left + r.width / 2, r.top + r.height / 2] : null; }); if (c) await touch(c[0], c[1], {}); }
+    if ((await state()).pick) fail("the pick list did not close");
     for (let k = 0; k < 3 && (await state()).dialog; k++) {
       // its own Cancel / Done / ✕ first, as a person would (a tap beside a dialog with typing in it keeps it open)
       const c = await p.evaluate(() => { const q = (sel) => [...el.shadowRoot.querySelectorAll(sel)].find((x) => x.getClientRects().length); const b = q('#dialog .dialog [data-action="close"]') || q('#dialog [data-action="pin-cancel"]') || q("#dialog .backdrop"); if (!b) return null; b.scrollIntoView?.({ block: "center" }); const r = b.getBoundingClientRect(); return b.classList.contains("backdrop") ? [4, r.top + 4] : [r.left + r.width / 2, r.top + r.height / 2]; });
@@ -167,10 +168,12 @@ export async function fuzz(p, { seed, steps, wait, log }) {
     st = await state();
     if (st.dialog) fail(`the "${st.dialog}" dialog did not close; on top at its close button: ${await onTop('#dialog .dialog [data-action="close"], #dialog [data-action="pin-cancel"], #dialog .backdrop')}`);
     if (st.cook) { await p.evaluate(() => el.closeCook()); await wait(200); }
-    const t0 = Date.now();
-    const ok = await p.evaluate(() => { try { el.render(); return true; } catch (e) { return String(e); } });
-    if (ok !== true) fail(`render threw: ${ok}`);
-    if (Date.now() - t0 > 2000) fail(`render took ${Date.now() - t0} ms`);
+    // Timed inside the page: timed from here it included waiting for the page to finish other work first (the
+    // timers of a clock jump just before), and a busy CI machine reported a 2006 ms "render" (nightly, 23 Dec 2026)
+    // where every screen redraws in a few tens of milliseconds.
+    const ok = await p.evaluate(() => { const t0 = performance.now(); try { el.render(); } catch (e) { return String(e); } return Math.round(performance.now() - t0); });
+    if (typeof ok !== "number") fail(`render threw: ${ok}`);
+    if (ok > 2000) fail(`render took ${ok} ms`);
     for (const tab of ["chores", "home"]) {
       await settle();
       const c = await p.evaluate((t) => { const b = el.shadowRoot.querySelector(`.tab[data-tab="${t}"]`); if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, tab);
