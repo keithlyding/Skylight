@@ -2004,6 +2004,44 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  async radar_survives_redraws(browser, base) {
+    // The radar map is one frame that redraws never rebuild (a rebuilt frame reloaded the whole map each time and
+    // took 2.6 s on CI; nightly, 29 Dec 2026): same frame, same page loaded, lined up with its place as it scrolls.
+    const p = await open(browser, base, { width: 1536, height: 864, at: "2026-10-17T12:00:00" });
+    await p.evaluate(() => { D.settings.weather_radar = "windy"; push(); el.ui.tab = "weather"; el.render(); }); await wait(p, 600);
+    eq(await p.S("iframe.wradar").count(), 1, "one radar frame");
+    await p.evaluate(() => { const f = el.shadowRoot.querySelector("iframe.wradar"); f.__mark = "first"; window.SRC0 = f.src; });
+    const t = await p.evaluate(() => { const r = []; for (let k = 0; k < 5; k++) { const t0 = performance.now(); el.render(); r.push(performance.now() - t0); } return Math.max(...r); });
+    await wait(p, 200);
+    eq(await p.evaluate(() => { const f = el.shadowRoot.querySelectorAll("iframe.wradar"); return [f.length, f[0]?.__mark, f[0]?.src === window.SRC0]; }), [1, "first", true], "five redraws: the same frame, not reloaded");
+    check(t < 500, `redraws stay quick (${Math.round(t)} ms)`);
+    const aligned = () => p.evaluate(() => { const a = el.shadowRoot.querySelector(".wradarslot").getBoundingClientRect(), b = el.shadowRoot.querySelector(".radarlayer").getBoundingClientRect(); return Math.abs(a.top - b.top) < 2 && Math.abs(a.left - b.left) < 2 && Math.abs(a.width - b.width) < 2; });
+    await p.evaluate(() => el.shadowRoot.querySelector(".wradarslot").scrollIntoView({ block: "center" })); await p.waitForTimeout(150); await wait(p, 200); // (scroll events come with a real frame)
+    check(await aligned(), "laid exactly over its place");
+    await p.evaluate(() => { el.shadowRoot.querySelector(".content").scrollTop += 60; }); await p.waitForTimeout(150); await wait(p, 200);
+    check(await aligned(), "and still there after scrolling");
+    await p.evaluate(() => { el.shadowRoot.querySelector(".content").scrollTop = 0; }); await p.waitForTimeout(150); await wait(p, 200);
+    const hiddenWhenAway = await p.evaluate(() => { const s = el.shadowRoot.querySelector(".wradarslot").getBoundingClientRect(), c = el.shadowRoot.querySelector(".content").getBoundingClientRect(); return s.top >= c.bottom ? getComputedStyle(el.shadowRoot.querySelector(".radarlayer")).visibility : "hidden"; });
+    eq(hiddenWhenAway, "hidden", "hidden while its place is scrolled out of sight");
+    await p.evaluate(() => el.shadowRoot.querySelector(".wradarslot").scrollIntoView({ block: "center" })); await p.waitForTimeout(150); await wait(p, 200); // (scroll events come with a real frame)
+    // another layer: the same frame, a new map
+    await p.S('[data-action="radar-layer"][data-layer="wind"]').click(); await wait(p, 300);
+    eq(await p.evaluate(() => { const f = el.shadowRoot.querySelector("iframe.wradar"); return [f.__mark, f.src !== window.SRC0 && /overlay=wind/.test(f.src)]; }), ["first", true], "a new layer: the same frame loads the new map");
+    // a dialog stays above it
+    await p.evaluate(() => el.openEventDialog(null, "2026-10-17")); await wait(p, 200);
+    eq(await p.evaluate(() => { const r = el.shadowRoot.querySelector(".radarlayer").getBoundingClientRect(); const t = el.shadowRoot.elementFromPoint(r.left + 20, r.top + 20); return !!t?.closest?.(".backdrop"); }), true, "a dialog covers the radar");
+    await p.evaluate(() => el.closeDialog());
+    // leave the Weather screen: hidden at once, gone a minute later
+    await p.evaluate(() => { el.ui.tab = "home"; el.render(); }); await wait(p, 200);
+    eq(await p.evaluate(() => getComputedStyle(el.shadowRoot.querySelector(".radarlayer")).visibility), "hidden", "another screen: hidden");
+    await wait(p, 61000);
+    eq(await p.S("iframe.wradar").count(), 0, "and dropped a minute later");
+    await p.evaluate(() => { el.ui.tab = "weather"; el.render(); }); await wait(p, 300);
+    eq(await p.S("iframe.wradar").count(), 1, "back on Weather: the radar loads again");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);

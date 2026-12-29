@@ -486,6 +486,7 @@ label.check input { width:22px; height:22px; }
 .wtable td { width:44px; min-width:44px; text-align:center; padding:5px 0; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
 .wtable tr:nth-child(even) td { background:color-mix(in srgb, var(--bg) 60%, transparent); }
 .wradar { width:100%; height:440px; border:0; border-radius:12px; background:var(--bg); }
+.radarlayer { position:fixed; z-index:50; visibility:hidden; } .radarlayer iframe.wradar { height:100%; display:block; } /* (laid over .wradarslot; dialogs, cook mode and pop-ups stay above it) */
 .wlab { font-size:12px; font-weight:700; fill:var(--ink); }
 .wpt:hover circle { r:5; }
 .whrow { display:flex; }

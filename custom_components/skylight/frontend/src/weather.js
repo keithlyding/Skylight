@@ -1,6 +1,7 @@
 /* Skylight panel: weather tab, alerts and hints (methods mixed into SkylightPanel). */
 
-import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.79.1";
+import { diag } from "./diag.js?v=1.79.2";
+import { textOn, sunTimes, moonPhase, moonInfo, WEATHER_ICONS, ymd, parseYmd, addDays, startOfDay, sameDay, esc, alertType, ALERT_TYPE_LABELS, feelsLike } from "./helpers.js?v=1.79.2";
 
 export class WeatherView {
 
@@ -16,6 +17,40 @@ export class WeatherView {
   // The radar map is an embedded Windy/RainViewer page that draws with the graphics chip. It's left out
   // while the app is in the background (an embedded map like that can hang the iPhone's web view when the
   // app comes back), and on phones it loads only when asked (also saves battery and data).
+  // The radar map is one frame kept outside the redrawn page and laid over its place (.wradarslot) on the Weather
+  // screen. Rebuilt with every redraw, the frame reloaded the whole map each time: seconds of work on a slow
+  // machine, a reload every time anything updated (nightly battery, 29 Dec 2026). Reloaded only when the map
+  // itself changes (place or layer); dropped a minute after the Weather screen is left or under the screensaver.
+  _placeRadar() {
+    const slot = this.ui.saver || document.visibilityState === "hidden" ? null : this.$app?.querySelector(".wradarslot");
+    let layer = this.$radar;
+    if (!slot) {
+      if (layer) layer.style.visibility = "hidden";
+      if (layer?.firstChild && !this._radarDrop) this._radarDrop = setTimeout(() => { this._radarDrop = null; if (!this.$app?.querySelector(".wradarslot") || this.ui.saver) { diag("radar-unload", "not on screen"); this.$radar?.replaceChildren(); } }, 60000);
+      return;
+    }
+    clearTimeout(this._radarDrop); this._radarDrop = null;
+    if (!layer || !layer.isConnected) { layer = this.$radar = document.createElement("div"); layer.className = "radarlayer"; this.shadowRoot.appendChild(layer); }
+    let f = layer.querySelector("iframe.wradar");
+    if (!f) {
+      f = document.createElement("iframe");
+      f.className = "wradar"; f.title = "Weather radar"; f.setAttribute("referrerpolicy", "no-referrer");
+      layer.appendChild(f);
+    }
+    if (f.dataset.src !== slot.dataset.src) { f.dataset.src = slot.dataset.src; f.src = slot.dataset.src; }
+    const r = slot.getBoundingClientRect(), box = (slot.closest(".content") || this.$app).getBoundingClientRect();
+    const top = Math.max(r.top, box.top), bottom = Math.min(r.bottom, box.bottom), left = Math.max(r.left, box.left), right = Math.min(r.right, box.right);
+    if (!r.width || bottom <= top || right <= left) { layer.style.visibility = "hidden"; return; }
+    Object.assign(layer.style, { visibility: "visible", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+      clipPath: `inset(${top - r.top}px ${r.right - right}px ${r.bottom - bottom}px ${left - r.left}px round 12px)` });
+  }
+  // Once more after layout settles (a frame or two after a redraw). Never latched: a frame callback that doesn't
+  // come (a page in the background) mustn't stop the next one.
+  _placeRadarSoon() {
+    cancelAnimationFrame(this._radarFrame); clearTimeout(this._radarLater);
+    this._radarFrame = requestAnimationFrame(() => this._placeRadar());
+    this._radarLater = setTimeout(() => this._placeRadar(), 120);
+  }
   _radarAllowed() {
     if (document.visibilityState === "hidden") return false;
     return !this.isPhone || !!this.ui.radarShown;
@@ -608,7 +643,7 @@ export class WeatherView {
     const layers = [["radar", "Radar"], ["rain", "Rain forecast"], ["thunder", "Storms"], ["wind", "Wind"], ["gust", "Gusts"], ["temp", "Temperature"], ["clouds", "Clouds"], ["satellite", "Satellite"]];
     const layerPick = this.settings.weather_radar === "rainviewer" ? "" : `<div class="seg layers">${layers.map(([v, l]) => `<button class="${this.radarLayer === v ? "on" : ""}" data-action="radar-layer" data-layer="${v}">${l}</button>`).join("")}</div>`;
     const radar = radarSrc ? `<section class="wcard"><h3>Radar &amp; maps</h3>${layerPick}
-      ${this._radarAllowed() ? `<iframe class="wradar" src="${radarSrc}" loading="lazy" referrerpolicy="no-referrer" title="Weather radar"></iframe>`
+      ${this._radarAllowed() ? `<div class="wradar wradarslot" data-src="${esc(radarSrc)}"></div>`
         : `<button class="wradar radarbtn" data-action="radar-show">📡 Show radar map</button>`}</section>` : "";
     const extraIds = (this.settings.weather_sensors || []).filter((e) => this._hass.states[e]);
     const extras = extraIds.length ? `<section class="wcard"><h3>Air &amp; more</h3><div class="wstats">${extraIds.map((e) => {

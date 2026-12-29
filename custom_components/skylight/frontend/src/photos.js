@@ -1,7 +1,7 @@
 /* Skylight panel: photos and screensaver (methods mixed into SkylightPanel). */
 
-import { parseYmd, esc } from "./helpers.js?v=1.79.1";
-import { diag } from "./diag.js?v=1.79.1";
+import { parseYmd, esc } from "./helpers.js?v=1.79.2";
+import { diag } from "./diag.js?v=1.79.2";
 
 export class PhotosView {
 
@@ -61,6 +61,7 @@ export class PhotosView {
     if (this.ui.saver || this.popupHoldsScreen) return;
     this.relock();
     this.ui.saver = true; // guard against double start while loading
+    this._placeRadar?.(); // the radar map isn't kept running under the screensaver
     clearTimeout(this._saverLeftTimer); this._saverLeft = false; this.$saver.style.visibility = ""; this.$saver.style.pointerEvents = "";
     this._syncKbButton(); // (no keyboard button over the screensaver)
     let photos = [];
@@ -85,6 +86,7 @@ export class PhotosView {
   // kiosk browser making no more clicks (11 Dec 2026).
   stopSaver(keepLayer = false) {
     this.ui.saver = false; clearInterval(this._slideTimer); this._lastActivity = Date.now();
+    this._placeRadarSoon?.();
     if (keepLayer) {
       this.$saver.style.visibility = "hidden"; this.$saver.style.pointerEvents = "none"; this._saverLeft = true;
       clearTimeout(this._saverLeftTimer); this._saverLeftTimer = setTimeout(() => this._clearSaverLayer(), 3000); // (a lift never seen)

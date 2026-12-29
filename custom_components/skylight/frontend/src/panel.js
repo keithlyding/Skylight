@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.79.1";
-import { STYLES } from "./styles.js?v=1.79.1";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.79.1";
-import { CalendarView } from "./calendar.js?v=1.79.1";
-import { WeatherView } from "./weather.js?v=1.79.1";
-import { HomeView } from "./home.js?v=1.79.1";
-import { ChoresView } from "./chores.js?v=1.79.1";
-import { MealsView } from "./meals.js?v=1.79.1";
-import { ListsView } from "./lists.js?v=1.79.1";
-import { PhotosView } from "./photos.js?v=1.79.1";
-import { SettingsView } from "./settings.js?v=1.79.1";
-import { PickersView } from "./pickers.js?v=1.79.1";
-import { keepAwake } from "./wake.js?v=1.79.1";
-import { MlbView } from "./mlb.js?v=1.79.1";
-import { TravelView } from "./travel.js?v=1.79.1";
-import { NotesView } from "./notes.js?v=1.79.1";
-import { VerseView } from "./verses.js?v=1.79.1";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.79.2";
+import { STYLES } from "./styles.js?v=1.79.2";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.79.2";
+import { CalendarView } from "./calendar.js?v=1.79.2";
+import { WeatherView } from "./weather.js?v=1.79.2";
+import { HomeView } from "./home.js?v=1.79.2";
+import { ChoresView } from "./chores.js?v=1.79.2";
+import { MealsView } from "./meals.js?v=1.79.2";
+import { ListsView } from "./lists.js?v=1.79.2";
+import { PhotosView } from "./photos.js?v=1.79.2";
+import { SettingsView } from "./settings.js?v=1.79.2";
+import { PickersView } from "./pickers.js?v=1.79.2";
+import { keepAwake } from "./wake.js?v=1.79.2";
+import { MlbView } from "./mlb.js?v=1.79.2";
+import { TravelView } from "./travel.js?v=1.79.2";
+import { NotesView } from "./notes.js?v=1.79.2";
+import { VerseView } from "./verses.js?v=1.79.2";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
@@ -194,6 +194,7 @@ export class SkylightPanel extends HTMLElement {
         this._hiddenAt = Date.now();
         this.ui.radarShown = false;
         for (const f of this.shadowRoot.querySelectorAll("iframe.wradar")) { diag("radar-unload"); f.remove(); } // free the embedded map's graphics
+        this._placeRadar();
         return;
       }
       if (!this._hiddenAt) return;
@@ -445,6 +446,9 @@ export class SkylightPanel extends HTMLElement {
       this._kbTimer = setTimeout(() => { if (!this._kbTypingTarget(this.shadowRoot.activeElement)) this._kbShow(false); }, 400);
     });
     window.visualViewport?.addEventListener("resize", () => this._settlePage());
+    // the radar frame follows its place as the page scrolls or resizes (scroll events reach a capturing listener)
+    this.shadowRoot.addEventListener("scroll", () => { if (this.$radar) this._placeRadar(); }, { capture: true, passive: true });
+    window.addEventListener("resize", () => this._placeRadarSoon());
     // The box being typed in stays in sight when an on-screen keyboard opens (the kiosk's shrinks the window
     // and the box was left under it, 12 Dec 2026): once focus lands, and whenever the visible area changes.
     const reveal = () => { clearTimeout(this._revealTimer); this._revealTimer = setTimeout(() => this._revealTyping(), 120); };
@@ -1859,6 +1863,7 @@ export class SkylightPanel extends HTMLElement {
       bar.addEventListener("touchmove", this._barTouchMove, { passive: false });
     }
     if (itemTops) this._animateItems(itemTops);
+    this._placeRadar(); this._placeRadarSoon(); // the radar frame over its place (again once layout settles)
     this._fitMonth();
     if (this.$app.querySelector(".month")) requestAnimationFrame(() => this._fitMonth());
     this._fitAgenda();
