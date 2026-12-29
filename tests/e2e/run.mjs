@@ -34,11 +34,14 @@ const eq = (got, want, msg) => check(JSON.stringify(got) === JSON.stringify(want
 // Open the panel. `at` fixes the clock; `setup` runs in the page before the first render settles.
 async function open(browser, base, { width = 1300, height = 912, at = null, setup = null, ctx = {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true, ...ctx });
+  // The radar map's sites (Windy, RainViewer) answer with a stand-in page: the tests mustn't depend on a live third
+  // party, which CI could reach and this sandbox couldn't (and whose own errors CI counted as the panel's).
+  await context.route(/^https:\/\/(embed\.windy\.com|www\.rainviewer\.com)\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>radar</title><p>radar map</p>" }));
   await context.addInitScript(() => { try { if (!localStorage.getItem("skylight.setupTab")) localStorage.setItem("skylight.setupTab", "all"); if (!localStorage.getItem("skylight.dailyReload")) localStorage.setItem("skylight.dailyReload", "0"); } catch (e) { /* storage off */ } }); // scenarios see every Setup card; no 4:30 AM reload mid-test
   const page = await context.newPage();
   page.errors = [];
   page._clockInstalled = !!at;
-  page.on("pageerror", (e) => { page.errors.push(e.message); if (process.env.E2E_STACKS && page.errors.length === 1) console.log(e.stack); }); // E2E_STACKS=1 prints the first error's stack
+  page.on("pageerror", (e) => { page.errors.push(e.message); if ((process.env.E2E_STACKS || process.env.CI) && page.errors.length === 1) console.log(`      first page error: ${String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")}`); }); // E2E_STACKS=1 (or CI) prints the first error's stack
   if (at) await page.clock.install({ time: new Date(at) });
   await page.goto(base);
   await (at ? page.clock.runFor(1500) : page.waitForTimeout(1200));
