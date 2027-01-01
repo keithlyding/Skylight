@@ -38,6 +38,14 @@ input[type=checkbox], input[type=radio] { width:auto; padding:0; flex:none; } /*
 .festive .fc svg, .festive .fc img { width:100%; height:100%; display:block; object-fit:contain; object-position:left top; }
 .festive .tr { right:-34px; top:-34px; width:min(190px, 20vw); height:min(190px, 20vw); transform:scaleX(-1); } /* smaller and tucked away: the weather sits near it */
 .festive .bl { left:-6px; bottom:-6px; transform:scaleY(-1); } .festive .br { right:-6px; bottom:-6px; transform:scale(-1); }
+.festive.ny .fc { width:min(280px, 26vw); height:min(280px, 26vw); } .festive.ny .tr { width:min(200px, 20vw); height:min(200px, 20vw); right:-10px; top:-10px; }
+.nyhello { margin-left:10px; padding:2px 10px; border-radius:999px; background:linear-gradient(90deg,#f5c542,#ffe9a8); color:#4a3b00; font-weight:700; font-size:.8em; white-space:nowrap; }
+.fireworks { position:fixed; inset:0 0 55% 0; pointer-events:none; z-index:60; overflow:hidden; }
+.fireworks .fw { position:absolute; width:0; height:0; animation:fwcycle 4.2s ease-out infinite; opacity:0; }
+.fireworks .fw i { position:absolute; left:0; top:0; width:4px; height:4px; border-radius:50%; background:var(--c); box-shadow:0 0 6px var(--c); transform:rotate(var(--a)) translateX(0); animation:inherit; animation-name:fwray; }
+@keyframes fwcycle { 0% { opacity:0; } 8% { opacity:1; } 70% { opacity:1; } 100% { opacity:0; } }
+@keyframes fwray { 0% { transform:rotate(var(--a)) translateX(0) scale(1.4); } 70% { transform:rotate(var(--a)) translateX(90px) scale(.9); } 100% { transform:rotate(var(--a)) translateX(110px) scale(.4); } }
+@media (prefers-reduced-motion: reduce) { .fireworks { display:none; } }
 .festive ~ main header .weather b, .festive ~ main header .weather { text-shadow:0 0 6px var(--bg), 0 0 10px var(--bg); } /* readable over needle tips */
 .festive.img .fc { width:min(330px, 30vw); height:min(330px, 30vw); } .festive.img .tr { width:min(230px, 22vw); height:min(230px, 22vw); right:-20px; top:-20px; } /* a picture is airier than the drawing: a bit bigger */
 .rail { width:calc(clamp(92px, 10vh, 140px) + env(safe-area-inset-left)); flex:none; display:flex; flex-direction:column; align-items:center; gap:6px;

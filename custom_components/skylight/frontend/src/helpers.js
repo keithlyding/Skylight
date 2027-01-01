@@ -1,7 +1,7 @@
 /* Skylight panel: constants and helpers shared by every part of the panel (no DOM). */
 
 export const DEFAULT_APP_NAME = "Lyding Strike";
-export const PANEL_VERSION = "1.80.0";
+export const PANEL_VERSION = "1.81.0";
 // Profile colors: each column is a color family, rows go light -> dark.
 export const MEMBER_COLORS = [
   // light
@@ -276,6 +276,31 @@ export const seasonFor = (d) => {
 export const URL_FRONTEND = "/skylight_static"; // where Home Assistant serves the panel's own files (const.py)
 // Public-domain corner pictures bundled with the panel (frontend/img/ATTRIBUTION.md says where each is from).
 export const GARLAND_PICTURES = [["/skylight_static/img/garland-1.png", "Holly with berries (vintage)"], ["/skylight_static/img/garland-2.png", "Fir branch with cones"], ["/skylight_static/img/garland-4.png", "Spruce with a cone (botanical plate)"]];
+// New Year: New Year's Eve to Jan 2 (the corners turn from garlands to confetti; fireworks at midnight).
+export const isNewYearTime = (d) => { const md = (d.getMonth() + 1) * 100 + d.getDate(); return md >= 1231 || md <= 102; };
+export const isNewYearsDay = (d) => d.getMonth() === 0 && d.getDate() === 1;
+// Confetti and streamers for a corner (the piece is drawn for the top-left and mirrored like the garlands):
+// gold, silver and a little color, scattered with a fixed seed so it looks the same every time.
+export function confettiSvg() {
+  let s = 20270101;
+  const r = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+  const cols = ["#f5c542", "#e8b923", "#d9dde3", "#c0c6cc", "#f7e7a1", "#ff7eb6", "#4fd1c5", "#8fa8ff"];
+  const parts = [];
+  // streamers: a few curls from the corner outwards
+  for (const [x2, y2, c] of [[230, 60, "#f5c542"], [170, 150, "#c0c6cc"], [70, 230, "#ff7eb6"], [210, 120, "#4fd1c5"]]) {
+    parts.push(`<path d="M0 0 C ${x2 * 0.3} ${y2 * 0.9}, ${x2 * 0.7} ${y2 * 0.1}, ${x2} ${y2}" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round" opacity=".9"/>`);
+  }
+  // confetti: thicker near the corner, thinning out
+  for (let k = 0; k < 70; k++) {
+    const d = Math.pow(r(), 1.6) * 250, a = r() * Math.PI / 2, x = Math.cos(a) * d, y = Math.sin(a) * d, c = cols[Math.floor(r() * cols.length)], rot = Math.round(r() * 180);
+    parts.push(r() < 0.6 ? `<rect x="${(x - 4).toFixed(1)}" y="${(y - 2).toFixed(1)}" width="9" height="4.5" rx="1" fill="${c}" transform="rotate(${rot} ${x.toFixed(1)} ${y.toFixed(1)})"/>`
+      : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(2 + r() * 2.5).toFixed(1)}" fill="${c}"/>`);
+  }
+  // a few gold stars
+  const star = (x, y, rad) => `<path d="${[...Array(10)].map((_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? rad * 0.45 : rad; return `${i ? "L" : "M"}${(x + Math.cos(a) * q).toFixed(1)} ${(y + Math.sin(a) * q).toFixed(1)}`; }).join(" ")}Z" fill="#f5c542"/>`;
+  parts.push(star(60, 40, 11), star(150, 35, 8), star(40, 140, 9), star(115, 100, 6));
+  return `<svg viewBox="0 0 250 250" xmlns="http://www.w3.org/2000/svg">${parts.join("")}</svg>`;
+}
 // Christmas garlands in the corners of the screen, Dec 1 to Jan 6.
 export const isGarlandTime = (d) => { const md = (d.getMonth() + 1) * 100 + d.getDate(); return md >= 1201 || md <= 106; };
 // A pine sprig for a corner, drawn here (no picture files): three branches fanning out from the corner with

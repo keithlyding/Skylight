@@ -2066,6 +2066,28 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  async new_year_theme(browser, base) {
+    // New Year's Eve to Jan 2: confetti corners instead of the garlands; at midnight fireworks for a minute and a
+    // greeting by the date on New Year's Day; garlands again after; a switch in Setup turns it off.
+    const p = await open(browser, base, { width: 1536, height: 864, at: "2026-12-31T23:58:30" });
+    await p.evaluate(() => { window.TOASTS = []; const t = el._toast.bind(el); el._toast = (m, ...a) => { window.TOASTS.push(m); return t(m, ...a); }; el.ui.tab = "home"; el.render(); }); await wait(p, 300);
+    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".festive.ny svg"), !!el.shadowRoot.querySelector(".nyhello")]), [true, false], "New Year's Eve: confetti corners, no greeting yet");
+    await wait(p, 120000); // midnight
+    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".fireworks .fw"), (el.shadowRoot.querySelector(".nyhello")?.textContent || "").includes("Happy New Year")]), [true, true], "midnight: fireworks and the greeting");
+    eq(await p.evaluate(() => window.TOASTS.filter((m) => /Happy New Year 2027/.test(m)).length), 1, "and one Happy New Year 2027 toast");
+    await p.screenshot({ path: `${process.env.SHOTS || "/tmp"}/newyear.png` }).catch(() => {});
+    await wait(p, 61000);
+    eq(await p.S(".fireworks").count(), 0, "the fireworks stop after a minute");
+    await wait(p, 5 * 60000);
+    eq(await p.S(".fireworks").count(), 0, "and don't start again");
+    await p.clock.setFixedTime(new Date("2027-01-03T10:00:00")); await p.evaluate(() => { el._festiveEl = null; el.render(); }); await wait(p, 300);
+    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".festive.ny"), !!el.shadowRoot.querySelector(".festive"), !!el.shadowRoot.querySelector(".nyhello")]), [false, true, false], "Jan 3: the garlands are back");
+    await p.clock.setFixedTime(new Date("2027-01-01T12:00:00")); await p.evaluate(() => { D.settings.new_year = false; push(); el._festiveEl = null; el.render(); }); await wait(p, 300);
+    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".festive.ny"), !!el.shadowRoot.querySelector(".nyhello")]), [false, false], "switched off in Setup: none of it");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);
