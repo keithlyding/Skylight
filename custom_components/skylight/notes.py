@@ -60,6 +60,7 @@ def live_countdowns(cds: dict[str, dict], now: datetime) -> dict[str, dict]:
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_note_add)
     websocket_api.async_register_command(hass, ws_note_delete)
+    websocket_api.async_register_command(hass, ws_note_update)
     websocket_api.async_register_command(hass, ws_countdown_set)
 
 
@@ -91,6 +92,44 @@ def ws_note_add(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     if msg.get("by"):
         note["by"] = str(msg["by"])[:40]
     store.data["notes"] = (notes + [note])[-MAX_NOTES:]
+    store.changed()
+    connection.send_result(msg["id"], note)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "skylight/note/update",
+    vol.Required("note_id"): str,
+    vol.Required("text"): str,
+    vol.Optional("expires", default="keep"): vol.In([*EXPIRY, "keep"]),  # keep: the time it already goes at
+    vol.Optional("color"): str,
+    vol.Optional("by"): vol.Any(None, str),
+})
+@callback
+def ws_note_update(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Change a posted note: its words, who it's from, its color, and (optionally) how long it stays."""
+    text = msg["text"].strip()[:MAX_TEXT]
+    if not text:
+        connection.send_error(msg["id"], "empty", "Write something first")
+        return
+    store = _store(hass)
+    now = dt_util.utcnow()
+    notes = live_notes(store.data.get("notes", []), now)
+    note = next((n for n in notes if n["id"] == msg["note_id"]), None)
+    if note is None:
+        connection.send_error(msg["id"], "not_found", "That note is gone (it may have expired or been removed)")
+        return
+    note["text"] = text
+    note["edited"] = now.isoformat()
+    if msg["expires"] != "keep":
+        note["expires"] = expires_at(msg["expires"], now)
+    if msg.get("color") in NOTE_COLORS:
+        note["color"] = msg["color"]
+    if "by" in msg:
+        if msg["by"]:
+            note["by"] = str(msg["by"])[:40]
+        else:
+            note.pop("by", None)
+    store.data["notes"] = notes
     store.changed()
     connection.send_result(msg["id"], note)
 

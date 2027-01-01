@@ -1,10 +1,10 @@
 /* Skylight panel: family message board and event countdowns (methods mixed into SkylightPanel).
 
-   Notes: sticky notes on the Today screen. Anyone can post or remove one (no setup PIN); each can
+   Notes: sticky notes on the Today screen. Anyone can post, change (tap it) or remove one (no setup PIN); each can
    disappear after today, tomorrow or a week, or stay. Countdowns: "Show countdown" in the event
    editor adds the event to the Upcoming card ("⏳ Disney trip · 23 days"). Stored by notes.py. */
 
-import { startOfDay, pad, uid, esc } from "./helpers.js?v=1.79.2";
+import { startOfDay, pad, uid, esc } from "./helpers.js?v=1.80.0";
 
 export const NOTE_COLORS = ["#fff3a8", "#ffd1dc", "#c8f0d0", "#cfe3ff", "#ffe0b8", "#e6d6ff"];
 const EXPIRY = [["today", "Today"], ["tomorrow", "Tomorrow"], ["week", "A week"], ["never", "Until removed"]];
@@ -20,9 +20,9 @@ export class NotesView {
     return `<div class="board ${notes.length ? "" : "empty"}"><div class="uhead">📌 Messages${notes.length ? "" : `<span class="hint">· none yet</span>`}<button class="boardadd" data-action="note-new">＋ Note</button></div>
       ${notes.length ? `<div class="notes">${notes.slice().reverse().map((n) => {
         const m = n.by ? this.members.find((x) => x.id === n.by) : null;
-        return `<div class="note" style="--nc:${esc(n.color || NOTE_COLORS[0])}">
+        return `<div class="note" style="--nc:${esc(n.color || NOTE_COLORS[0])}" data-action="note-edit" data-id="${esc(n.id)}" role="button" title="Tap to change">
           <p>${esc(n.text)}</p>
-          <small>${m ? `<span class="av sm" style="background:${m.color}">${m.avatar}</span>${esc(m.name)} · ` : ""}${this._noteAge(n)}</small>
+          <small>${m ? `<span class="av sm" style="background:${m.color}">${m.avatar}</span>${esc(m.name)} · ` : ""}${this._noteAge(n)}${n.edited ? " · edited" : ""}</small>
           <button class="notex" data-action="note-delete" data-id="${esc(n.id)}" aria-label="Remove note">✕</button></div>`;
       }).join("")}</div>` : ""}</div>`;
   }
@@ -33,28 +33,36 @@ export class NotesView {
     return days === 0 ? this.fmtTime(c) : days === 1 ? "yesterday" : c.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   }
 
-  openNoteDialog() {
+  // New note, or (with a note) change one already posted: its words, who it's from, its color, how long it stays.
+  openNoteDialog(note = null) {
+    const expiries = note ? [["keep", "Keep as is"], ...EXPIRY] : EXPIRY;
     const dlg = {
-      type: "note", color: NOTE_COLORS[0], expires: "week", by: null,
+      type: "note", color: note?.color || NOTE_COLORS[0], expires: note ? "keep" : "week", by: note?.by || null, noteId: note?.id || null,
       html: () => `
-        <h2>📌 New note</h2>
-        <label>Message<textarea id="note-text" rows="3" maxlength="300" placeholder="Soccer moved to 5:00! · Love you all ❤️" data-autofocus></textarea></label>
+        <h2>📌 ${note ? "Change note" : "New note"}</h2>
+        <label>Message<textarea id="note-text" rows="3" maxlength="300" placeholder="Soccer moved to 5:00! · Love you all ❤️" data-autofocus>${note ? esc(note.text) : ""}</textarea></label>
         <div class="label">From <small class="hint">(optional)</small></div>
         <div class="seg wrap">${this.members.map((m) => `<button class="${dlg.by === m.id ? "on" : ""}" data-action="note-by" data-id="${m.id}">${m.avatar} ${esc(m.name)}</button>`).join("")}</div>
         <div class="label">Show it</div>
-        <div class="seg">${EXPIRY.map(([v, l]) => `<button class="${dlg.expires === v ? "on" : ""}" data-action="note-exp" data-v="${v}">${l}</button>`).join("")}</div>
+        <div class="seg wrap">${expiries.map(([v, l]) => `<button class="${dlg.expires === v ? "on" : ""}" data-action="note-exp" data-v="${v}">${l}</button>`).join("")}</div>
         <div class="label">Color</div>
         <div class="swatches">${NOTE_COLORS.map((c) => `<button class="swatch ${dlg.color === c ? "on" : ""}" style="background:${c}" data-action="note-color" data-c="${c}" aria-label="Color"></button>`).join("")}</div>
-        <div class="actions"><span class="spacer"></span><button data-action="close">Cancel</button><button class="primary" data-action="note-save">Post</button></div>`,
+        <div class="actions">${note ? `<button class="danger" data-action="note-delete" data-id="${esc(note.id)}">🗑 Delete</button>` : ""}<span class="spacer"></span><button data-action="close">Cancel</button><button class="primary" data-action="note-save">${note ? "Save" : "Post"}</button></div>`,
     };
     this._openDialog(dlg);
+  }
+  openNoteEdit(id) {
+    const note = this.liveNotes().find((n) => n.id === id);
+    if (!note) { this._toast("That note is gone"); return; }
+    this.openNoteDialog(note);
   }
 
   async saveNote() {
     const dlg = this.ui.dialog;
     const text = this.shadowRoot.getElementById("note-text")?.value.trim();
     if (!text) { this._toast("Write something first"); return; }
-    await this._ws({ type: "skylight/note/add", text, expires: dlg.expires, color: dlg.color, by: dlg.by });
+    if (dlg.noteId) await this._ws({ type: "skylight/note/update", note_id: dlg.noteId, text, expires: dlg.expires, color: dlg.color, by: dlg.by });
+    else await this._ws({ type: "skylight/note/add", text, expires: dlg.expires, color: dlg.color, by: dlg.by });
     this.closeDialog();
   }
 

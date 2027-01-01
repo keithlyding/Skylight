@@ -2045,6 +2045,27 @@ const SCENARIOS = {
     await p.context().close();
   },
 
+  async note_edit(browser, base) {
+    // A posted message can be changed: tap it, edit, Save; or Delete from there. How long it stays is kept unless changed.
+    const p = await open(browser, base, { width: 1536, height: 864 });
+    await p.evaluate(() => { D.notes = [{ id: "n1", text: "Soccer at 5", created: new Date().toISOString(), expires: null, color: "#fff3a8" }]; push(); el.ui.tab = "home"; el.render(); }); await p.waitForTimeout(300);
+    await p.S('.note[data-action="note-edit"]').first().click(); await p.waitForTimeout(300);
+    eq(await p.evaluate(() => [el.ui.dialog?.type, el.shadowRoot.getElementById("note-text")?.value]), ["note", "Soccer at 5"], "tapping a note opens it, filled in");
+    check((await text(p.S(".dialog h2")))[0].includes("Change note"), "titled Change note");
+    await p.S("#note-text").fill("Soccer moved to 5:30!");
+    await p.S('.dialog [data-action="note-save"]').click(); await p.waitForTimeout(400);
+    const u = await p.evaluate(() => window.NOTEUPD?.at(-1));
+    eq([u?.note_id, u?.text, u?.expires], ["n1", "Soccer moved to 5:30!", "keep"], "Save changes it, keeping how long it stays");
+    check((await text(p.S(".note")))[0].includes("Soccer moved to 5:30!") && (await text(p.S(".note small")))[0].includes("edited"), "the board shows the new words, marked edited");
+    // open it again and delete it from the editor
+    await p.S('.note [data-action="note-edit"], .note').first().click(); await p.waitForTimeout(300);
+    p.once("dialog", (d) => d.accept());
+    await p.S('.dialog [data-action="note-delete"]').click(); await p.waitForTimeout(400);
+    eq([await p.evaluate(() => el.ui.dialog), await p.S(".note").count()], [null, 0], "Delete from the editor removes it and closes the editor");
+    eq(p.errors, [], "no page errors");
+    await p.context().close();
+  },
+
   // Random walk over the whole app (see fuzz.mjs). FUZZ_SEED / FUZZ_STEPS / FUZZ_LOG=1 steer it.
   async fuzz(browser, base) {
     const seeds = (process.env.FUZZ_SEED || "1,2,3").split(",").map(Number);

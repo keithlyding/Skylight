@@ -46,6 +46,16 @@ async def test_notes_without_pin(hass, ws):
     assert r["success"] and r["result"]["text"] == "Soccer moved to 5!" and r["result"]["by"] == "sam"
     assert not (await _call(ws, {"type": "skylight/note/add", "text": "   "}))["success"]
     assert len(store.public()["notes"]) == 1
+    # change it after posting: words, sender, color; "keep" leaves when it goes
+    nid, goes = r["result"]["id"], r["result"]["expires"]
+    u = await _call(ws, {"type": "skylight/note/update", "note_id": nid, "text": " Soccer moved to 5:30! ", "by": None, "color": "#c8f0d0"})
+    assert u["success"], u
+    n = u["result"]
+    assert (n["text"], n["expires"], n["color"], "by" in n, bool(n.get("edited"))) == ("Soccer moved to 5:30!", goes, "#c8f0d0", False, True)
+    u = await _call(ws, {"type": "skylight/note/update", "note_id": nid, "text": "Soccer moved to 5:30!", "expires": "never"})
+    assert u["result"]["expires"] is None  # a new "how long" is taken from now
+    assert not (await _call(ws, {"type": "skylight/note/update", "note_id": nid, "text": "  "}))["success"]
+    assert not (await _call(ws, {"type": "skylight/note/update", "note_id": "nope", "text": "x"}))["success"]
     assert (await _call(ws, {"type": "skylight/note/delete", "note_id": r["result"]["id"]}))["success"]
     assert store.data["notes"] == []
 

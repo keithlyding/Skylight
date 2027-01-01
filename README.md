@@ -241,7 +241,7 @@ On the Lists tab, **↕ Arrange lists** moves lists up and down (within each per
 
 ## Message board and countdowns
 
-- **Message board:** the Today screen has a 📌 Messages card. Tap **＋ Note** to post a sticky note, optionally saying who it's from, in one of six colors. Each note can last until the end of today, tomorrow, a week, or until someone removes it. Anyone at the screen can post or remove notes; the setup PIN isn't needed. Turn the card off in Setup → Birthdays & anniversaries.
+- **Message board:** the Today screen has a 📌 Messages card. Tap **＋ Note** to post a sticky note, optionally saying who it's from, in one of six colors. Tap a posted note to change its words, sender, color or how long it stays (*Keep as is* leaves its end time alone), or to delete it; a changed note says *edited*. Each note can last until the end of today, tomorrow, a week, or until someone removes it. Anyone at the screen can post or remove notes; the setup PIN isn't needed. Turn the card off in Setup → Birthdays & anniversaries.
 - **Countdowns:** tick **⏳ Show countdown on the Today screen** in the event editor. The event then shows in the Upcoming card ("Disney trip · 23 days · Fri, Oct 30"), and on the day "Today! 🎉". It disappears after the event. If the event is moved in Google Calendar, the countdown keeps the old date until the event is opened and saved again here (calendars that can edit events in place are followed automatically).
 
 ## Bible verse of the day
