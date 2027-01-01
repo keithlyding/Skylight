@@ -1,7 +1,7 @@
 /* Skylight panel: photos and screensaver (methods mixed into SkylightPanel). */
 
-import { parseYmd, esc } from "./helpers.js?v=1.81.1";
-import { diag } from "./diag.js?v=1.81.1";
+import { parseYmd, esc } from "./helpers.js?v=1.81.2";
+import { diag } from "./diag.js?v=1.81.2";
 
 export class PhotosView {
 
@@ -75,7 +75,7 @@ export class PhotosView {
     this._slideIdx = 0;
     this.$saver.innerHTML = `<div class="saver" data-action="stop-saver">
       <img class="bg" id="sv-bg"><img id="sv-a" class="show"><img id="sv-b">
-      <div class="saver-clock"><div id="sv-time"></div><div id="sv-date"></div></div>
+      <div class="saver-clock"><div id="sv-time"></div><div id="sv-date"></div><div id="sv-ny" class="sv-ny" hidden></div></div>
       <div class="saver-cap" id="sv-cap"></div>${this.renderSaverVerse()}</div>`;
     this._nextSlide(); this._tickClock();
     clearInterval(this._slideTimer);

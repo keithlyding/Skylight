@@ -2067,15 +2067,22 @@ const SCENARIOS = {
   },
 
   async new_year_theme(browser, base) {
-    // New Year's Eve to Jan 2: confetti corners instead of the garlands; at midnight fireworks for a minute and a
-    // greeting by the date on New Year's Day; garlands again after; a switch in Setup turns it off.
+    // New Year's Eve to Jan 2: pictures in the corners instead of the garlands and a greeting by the date and under
+    // the screensaver clock; at midnight fireworks for a minute; garlands again after; Setup turns it off.
     const p = await open(browser, base, { width: 1536, height: 864, at: "2026-12-31T23:58:30" });
+    const hello = () => p.evaluate(() => { const h = el.shadowRoot.querySelector(".nyhello:not([hidden])"); return h && h.getBoundingClientRect().width > 0 ? h.textContent : ""; });
     await p.evaluate(() => { window.TOASTS = []; const t = el._toast.bind(el); el._toast = (m, ...a) => { window.TOASTS.push(m); return t(m, ...a); }; el.ui.tab = "home"; el.render(); }); await wait(p, 300);
-    eq(await p.evaluate(() => [el.shadowRoot.querySelectorAll(".festive.ny img").length, el.shadowRoot.querySelector(".festive.ny img")?.getAttribute("src"), !!el.shadowRoot.querySelector(".nyhello")]), [3, "/skylight_static/img/newyear-1.png", false], "New Year's Eve: the gold firework in three corners, no greeting yet");
+    eq(await p.evaluate(() => [el.shadowRoot.querySelectorAll(".festive.ny img").length, el.shadowRoot.querySelector(".festive.ny img")?.getAttribute("src"), ]), [3, "/skylight_static/img/newyear-1.png"], "New Year's Eve: the gold firework in three corners");
+    eq(await hello(), "🥂 Happy New Year's Eve!", "and a New Year's Eve greeting by the date");
+    await p.evaluate(() => el.startSaver()); await wait(p, 400);
+    eq(await p.evaluate(() => { const g = el.shadowRoot.getElementById("sv-ny"); return g && !g.hidden ? g.textContent : ""; }), "🥂 Happy New Year's Eve!", "and under the screensaver clock");
+    await p.screenshot({ path: `${process.env.SHOTS || "/tmp"}/newyear-saver.png` }).catch(() => {});
+    await p.evaluate(() => el.stopSaver()); await wait(p, 300);
     eq(await p.evaluate(async () => { const i = el.shadowRoot.querySelector(".festive.ny img"); if (!i.complete) await new Promise((r) => { i.onload = r; i.onerror = r; }); return i.naturalWidth; }), 600, "the picture loads");
     await p.screenshot({ path: `${process.env.SHOTS || "/tmp"}/newyear-eve.png` }).catch(() => {});
     await wait(p, 120000); // midnight
-    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".fireworks .fw"), (el.shadowRoot.querySelector(".nyhello")?.textContent || "").includes("Happy New Year")]), [true, true], "midnight: fireworks and the greeting");
+    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".fireworks .fw"), ]), [true], "midnight: fireworks");
+    eq(await hello(), "🎉 Happy New Year 2027!", "the greeting turns to Happy New Year 2027 at midnight, with no redraw needed");
     eq(await p.evaluate(() => window.TOASTS.filter((m) => /Happy New Year 2027/.test(m)).length), 1, "and one Happy New Year 2027 toast");
     await p.screenshot({ path: `${process.env.SHOTS || "/tmp"}/newyear.png` }).catch(() => {});
     await wait(p, 61000);
@@ -2083,7 +2090,8 @@ const SCENARIOS = {
     await wait(p, 5 * 60000);
     eq(await p.S(".fireworks").count(), 0, "and don't start again");
     await p.clock.setFixedTime(new Date("2027-01-03T10:00:00")); await p.evaluate(() => { el._festiveEl = null; el.render(); }); await wait(p, 300);
-    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".festive.ny"), !!el.shadowRoot.querySelector(".festive"), !!el.shadowRoot.querySelector(".nyhello")]), [false, true, false], "Jan 3: the garlands are back");
+    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".festive.ny"), !!el.shadowRoot.querySelector(".festive")]), [false, true], "Jan 3: the garlands are back");
+    eq(await hello(), "", "and no greeting");
     await p.clock.setFixedTime(new Date("2027-01-01T12:00:00"));
     await p.evaluate(() => { el.ui.tab = "settings"; el.ui.setupTab = "screens"; el.render(); }); await wait(p, 300);
     const sel = p.locator("skylight-panel").locator('select[data-key="new_year"]');
@@ -2091,8 +2099,9 @@ const SCENARIOS = {
     await sel.selectOption("/skylight_static/img/newyear-3.png"); await wait(p, 300);
     await p.evaluate(() => { el.ui.tab = "home"; el.render(); }); await wait(p, 300);
     eq(await p.evaluate(() => el.shadowRoot.querySelector(".festive.ny img")?.getAttribute("src")), "/skylight_static/img/newyear-3.png", "another picture chosen in Setup");
+    eq(await hello(), "🎉 Happy New Year 2027!", "Jan 1 midday: the greeting is still there");
     await p.evaluate(() => { D.settings.new_year = "off"; push(); el._festiveEl = null; el.render(); }); await wait(p, 300);
-    eq(await p.evaluate(() => [!!el.shadowRoot.querySelector(".festive.ny"), !!el.shadowRoot.querySelector(".nyhello")]), [false, false], "Off in Setup: none of it");
+    eq([await p.evaluate(() => !!el.shadowRoot.querySelector(".festive.ny")), await hello()], [false, ""], "Off in Setup: none of it");
     await p.evaluate(() => { D.settings.new_year = false; push(); el._festiveEl = null; el.render(); }); await wait(p, 300);
     eq(await p.evaluate(() => !!el.shadowRoot.querySelector(".festive.ny")), false, "(the earlier off switch still means off)");
     eq(p.errors, [], "no page errors");

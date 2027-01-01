@@ -1,7 +1,7 @@
 /* Skylight panel: constants and helpers shared by every part of the panel (no DOM). */
 
 export const DEFAULT_APP_NAME = "Lyding Strike";
-export const PANEL_VERSION = "1.81.1";
+export const PANEL_VERSION = "1.81.2";
 // Profile colors: each column is a color family, rows go light -> dark.
 export const MEMBER_COLORS = [
   // light
@@ -279,6 +279,8 @@ export const GARLAND_PICTURES = [["/skylight_static/img/garland-1.png", "Holly w
 // New Year: New Year's Eve to Jan 2 (the corners turn from garlands to confetti; fireworks at midnight).
 export const isNewYearTime = (d) => { const md = (d.getMonth() + 1) * 100 + d.getDate(); return md >= 1231 || md <= 102; };
 export const isNewYearsDay = (d) => d.getMonth() === 0 && d.getDate() === 1;
+// The greeting by the date and under the screensaver clock, for the whole New Year window.
+export const newYearGreeting = (d) => !isNewYearTime(d) ? "" : d.getMonth() === 11 ? "🥂 Happy New Year's Eve!" : `🎉 Happy New Year ${d.getFullYear()}!`;
 // New Year corner pictures: public domain (CC0) from Openclipart, drawn for the top-left corner; credits in
 // frontend/img/ATTRIBUTION.md. (A drawn confetti corner was turned down: "gross".)
 export const NEWYEAR_PICTURES = [["/skylight_static/img/newyear-1.png", "Gold and silver firework"], ["/skylight_static/img/newyear-2.png", "Firework fountain"], ["/skylight_static/img/newyear-3.png", "Sweep of gold stars"], ["/skylight_static/img/newyear-4.png", "Gold and silver streamers"]];

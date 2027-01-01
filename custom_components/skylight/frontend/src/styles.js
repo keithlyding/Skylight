@@ -38,6 +38,8 @@ input[type=checkbox], input[type=radio] { width:auto; padding:0; flex:none; } /*
 .festive .fc svg, .festive .fc img { width:100%; height:100%; display:block; object-fit:contain; object-position:left top; }
 .festive .tr { right:-34px; top:-34px; width:min(190px, 20vw); height:min(190px, 20vw); transform:scaleX(-1); } /* smaller and tucked away: the weather sits near it */
 .festive .bl { left:-6px; bottom:-6px; transform:scaleY(-1); } .festive .br { right:-6px; bottom:-6px; transform:scale(-1); }
+.sv-ny { display:inline-block; margin-top:10px; padding:4px 16px; border-radius:999px; background:linear-gradient(90deg,#f5c542,#ffe9a8); color:#4a3b00; font-size:24px; font-weight:700; text-shadow:none; box-shadow:0 2px 12px rgba(0,0,0,.35); }
+.sv-ny[hidden], .nyhello[hidden] { display:none; }
 .nyhello { margin-left:10px; padding:2px 10px; border-radius:999px; background:linear-gradient(90deg,#f5c542,#ffe9a8); color:#4a3b00; font-weight:700; font-size:.8em; white-space:nowrap; }
 .fireworks { position:fixed; inset:0 0 55% 0; pointer-events:none; z-index:60; overflow:hidden; }
 .fireworks .fw { position:absolute; width:0; height:0; animation:fwcycle 4.2s ease-out infinite; opacity:0; }
@@ -355,7 +357,7 @@ header { display:flex; align-items:center; gap:16px; padding:max(14px, env(safe-
 /* Phones: a smaller clock at the top, so the photo's date and place have the bottom to themselves. */
 @media (max-width: 600px) {
   .saver-clock { top:calc(16px + env(safe-area-inset-top)); bottom:auto; left:20px; }
-  #sv-time { font-size:44px; } #sv-date { font-size:16px; }
+  #sv-time { font-size:44px; } #sv-date { font-size:16px; } .sv-ny { font-size:15px; margin-top:6px; }
   .saver-cap { left:20px; right:20px; max-width:none; bottom:calc(16px + env(safe-area-inset-bottom)); font-size:15px; }
   .saver-verse { top:calc(92px + env(safe-area-inset-top)); width:calc(100% - 40px); }
   .saver-verse p { font-size:18px; } .saver-verse p.long { font-size:15px; } .saver-verse small { font-size:14px; }
