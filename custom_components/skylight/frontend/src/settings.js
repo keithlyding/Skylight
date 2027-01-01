@@ -1,8 +1,8 @@
 /* Skylight panel: settings, family members, birthdays, theme and PIN (methods mixed into SkylightPanel). */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES } from "./helpers.js?v=1.81.0";
-import { diag, diagPrevious, diagText } from "./diag.js?v=1.81.0";
-import { MLB_TEAMS } from "./mlb.js?v=1.81.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, MEMBER_COLORS, textOn, PALETTE, AVATARS, SKIN_TONES, withTone, toneOf, INFO_ICONS, INFO_COLORS, CAL_VIEWS, LEGACY_VIEWS, pad, choreOwnersOf, ROLE_LABEL, uid, THEMES, seasonFor, MONTHS, OCCASION_EMOJI, isLeap, esc, ALERT_TYPE_LABELS, ALERT_TYPES, REMINDERS, nightLevels, SCORE_PERIODS, GARLAND_PICTURES, NEWYEAR_PICTURES, newYearPicture } from "./helpers.js?v=1.81.1";
+import { diag, diagPrevious, diagText } from "./diag.js?v=1.81.1";
+import { MLB_TEAMS } from "./mlb.js?v=1.81.1";
 
 export class SettingsView {
 
@@ -125,7 +125,11 @@ export class SettingsView {
       ${cur === "custom" ? `<label class="inline">Picture <input type="text" value="${esc(s.garland_image || "")}" placeholder="/local/garland.png" data-change="setting" data-key="garland_image"></label>
       <p class="hint">A PNG with a transparent background, drawn for the <b>top-left</b> corner (the other corners are mirrored from it). Put it in Home Assistant's <b>config/www</b> folder, e.g. <b>www/garland.png</b>, and enter <b>/local/garland.png</b>. It sits behind everything, in three corners; the clock's corner stays clear.</p>` : ""}`;
       })()}
-      <label class="inline">New Year: confetti in the corners and fireworks at midnight (Dec 31 – Jan 2) <input type="checkbox" ${s.new_year !== false ? "checked" : ""} data-change="setting" data-key="new_year"></label>
+      ${(() => {
+        const cur = newYearPicture(s.new_year) || "off";
+        return `<label class="inline">New Year in the corners, fireworks at midnight (Dec 31 – Jan 2) <select data-change="setting" data-key="new_year">${[["off", "Off"], ...NEWYEAR_PICTURES].map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      ${cur !== "off" ? `<div class="garlandprev nyprev"><img src="${esc(cur)}" alt=""></div>` : ""}`;
+      })()}
       <label class="inline">This screen <select data-change="screen-scheme">${[["follow", "Follow this device's light/dark"], ["light", "Always light"], ["dark", "Always dark"], ["night", "Dark at night"]].map(([v, l]) => `<option value="${v}" ${mine === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       ${s.night_dim ? `<label class="inline">Dim this screen at night <select data-change="screen-dim"><option value="1" ${this.screenDims ? "selected" : ""}>Yes (wall display)</option><option value="0" ${this.screenDims ? "" : "selected"}>No (keep this device's own brightness)</option></select></label>` : ""}
       <label class="inline">On-screen keyboard (kiosk) <select data-change="kb-entity"><option value="">None</option>${kbs.map((e) => `<option value="${e}" ${e === this.kbEntity ? "selected" : ""}>${esc(this.entityName(e))}</option>`).join("")}</select>

@@ -1,22 +1,22 @@
 /* Skylight panel: the <skylight-panel> element: lifecycle, data, actions, layout. Each tab's code lives in its own file. */
 
-import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isNewYearTime, isNewYearsDay, confettiSvg, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.81.0";
-import { STYLES } from "./styles.js?v=1.81.0";
-import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.81.0";
-import { CalendarView } from "./calendar.js?v=1.81.0";
-import { WeatherView } from "./weather.js?v=1.81.0";
-import { HomeView } from "./home.js?v=1.81.0";
-import { ChoresView } from "./chores.js?v=1.81.0";
-import { MealsView } from "./meals.js?v=1.81.0";
-import { ListsView } from "./lists.js?v=1.81.0";
-import { PhotosView } from "./photos.js?v=1.81.0";
-import { SettingsView } from "./settings.js?v=1.81.0";
-import { PickersView } from "./pickers.js?v=1.81.0";
-import { keepAwake } from "./wake.js?v=1.81.0";
-import { MlbView } from "./mlb.js?v=1.81.0";
-import { TravelView } from "./travel.js?v=1.81.0";
-import { NotesView } from "./notes.js?v=1.81.0";
-import { VerseView } from "./verses.js?v=1.81.0";
+import { DEFAULT_APP_NAME, PANEL_VERSION, normHex, withTone, baseOf, INFO_COLORS, LEGACY_VIEWS, viewDays, TABS, WEATHER_ICONS, pad, ymd, parseYmd, addDays, startOfDay, THEMES, THEME_CSS, seasonFor, isNightAt, isTouchScreen, nightLevels, esc, isNewYearTime, isNewYearsDay, newYearPicture, isGarlandTime, garlandSvg, GARLAND_PICTURES, URL_FRONTEND } from "./helpers.js?v=1.81.1";
+import { STYLES } from "./styles.js?v=1.81.1";
+import { diag, diagStart, diagPrevious, diagCurrent, diagText } from "./diag.js?v=1.81.1";
+import { CalendarView } from "./calendar.js?v=1.81.1";
+import { WeatherView } from "./weather.js?v=1.81.1";
+import { HomeView } from "./home.js?v=1.81.1";
+import { ChoresView } from "./chores.js?v=1.81.1";
+import { MealsView } from "./meals.js?v=1.81.1";
+import { ListsView } from "./lists.js?v=1.81.1";
+import { PhotosView } from "./photos.js?v=1.81.1";
+import { SettingsView } from "./settings.js?v=1.81.1";
+import { PickersView } from "./pickers.js?v=1.81.1";
+import { keepAwake } from "./wake.js?v=1.81.1";
+import { MlbView } from "./mlb.js?v=1.81.1";
+import { TravelView } from "./travel.js?v=1.81.1";
+import { NotesView } from "./notes.js?v=1.81.1";
+import { VerseView } from "./verses.js?v=1.81.1";
 
 // Buttons a finger may tap a little carelessly: run on the finger lifting (see _tapStart), within this drift.
 const TAP_ACTIONS = new Set(["toggle-chore", "toggle-item", "home-item", "reminder-dismiss", "alert-dismiss", "reload-page", "reload-screen", "reload-cancel"]);
@@ -1900,7 +1900,7 @@ export class SkylightPanel extends HTMLElement {
   _placeFestive() {
     const html = this.festiveHtml();
     if (!html) { this._festiveEl = null; return; }
-    const key = html.length + (this.settings.garland_image || "");
+    const key = html.length + (this.settings.garland_image || "") + String(this.settings.new_year ?? "");
     if (!this._festiveEl || this._festiveEl.dataset.key !== key) {
       const t = document.createElement("template"); t.innerHTML = html;
       this._festiveEl = t.content.firstElementChild; this._festiveEl.dataset.key = key;
@@ -1913,9 +1913,10 @@ export class SkylightPanel extends HTMLElement {
   festiveHtml() {
     const s = this.settings, mode = s.garlands || "image";
     // New Year's Eve to Jan 2: confetti and streamers instead of the garlands (their own switch in Setup)
-    if (s.new_year !== false && isNewYearTime(new Date())) {
-      const c = confettiSvg();
-      return `<div class="festive ny" aria-hidden="true"><div class="fc tr">${c}</div><div class="fc bl">${c}</div><div class="fc br">${c}</div></div>`;
+    const ny = newYearPicture(s.new_year);
+    if (ny && isNewYearTime(new Date())) {
+      const g = `<img src="${esc(ny)}" alt="">`;
+      return `<div class="festive img ny" aria-hidden="true"><div class="fc tr">${g}</div><div class="fc bl">${g}</div><div class="fc br">${g}</div></div>`;
     }
     if (mode === "off" || !isGarlandTime(new Date())) return "";
     const url = String(s.garland_image || GARLAND_PICTURES[0][0]).trim();
@@ -1927,7 +1928,7 @@ export class SkylightPanel extends HTMLElement {
   // Fireworks across the top for a minute when the year turns (once per screen per year; not under the
   // screensaver or with the theme off; none for someone who asked their device for less motion).
   _newYearMaybe(now) {
-    if (this.settings.new_year === false || !isNewYearsDay(now) || now.getHours() !== 0 || now.getMinutes() > 1) return;
+    if (!newYearPicture(this.settings.new_year) || !isNewYearsDay(now) || now.getHours() !== 0 || now.getMinutes() > 1) return;
     const year = String(now.getFullYear());
     let done = "";
     try { done = localStorage.getItem("skylight.newYearShown") || ""; } catch (e) { /* private mode */ }
@@ -1954,7 +1955,7 @@ export class SkylightPanel extends HTMLElement {
     const weather = w && !Number.isNaN(temp) ? `<div class="weather">${WEATHER_ICONS[w.state] || "🌡️"}<b>${Math.round(temp)}°</b></div>` : "";
     const showChips = ["calendar", "home"].includes(this.ui.tab);
     return `<header>
-      <div class="when ${this.verseInHeader ? "withverse" : ""}"><div id="clock" class="clock"></div><div class="dateline"><div id="date" class="date"></div>${this.settings.seasonal ? `<span class="season" title="Seasonal accent">${seasonFor(new Date()).emoji}</span>` : ""}${this.settings.new_year !== false && isNewYearsDay(new Date()) ? `<span class="nyhello">🎉 Happy New Year!</span>` : ""}</div>${this.renderHeaderVerse()}</div>
+      <div class="when ${this.verseInHeader ? "withverse" : ""}"><div id="clock" class="clock"></div><div class="dateline"><div id="date" class="date"></div>${this.settings.seasonal ? `<span class="season" title="Seasonal accent">${seasonFor(new Date()).emoji}</span>` : ""}${newYearPicture(this.settings.new_year) && isNewYearsDay(new Date()) ? `<span class="nyhello">🎉 Happy New Year!</span>` : ""}</div>${this.renderHeaderVerse()}</div>
       ${showChips ? `<div class="hmid"><div class="chips members">${this.members.map((m) => `
         <button class="mchip ${this.ui.filter === m.id ? "on" : this.ui.filter ? "dim" : ""}" style="--c:${m.color}" data-action="filter" data-member="${m.id}">
           <span class="av" style="background:${m.color}">${m.avatar}</span>${esc(m.name)}</button>`).join("")}
